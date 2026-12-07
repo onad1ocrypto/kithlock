@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ADENA_CONNECTED_KEY,
   DEFAULT_REALM_PATH,
   DEFAULT_RPC_URL,
   callRealm,
@@ -7,6 +8,8 @@ import {
   hasAdena,
   isValidGnoAddress,
   queryEval,
+  reconnectAdenaSilent,
+  subscribeAdenaEvents,
 } from './adena.js'
 
 const DEMO_ACTORS = [
@@ -187,6 +190,34 @@ export default function App() {
     }
   }, [])
 
+  // Auto-restore Adena session on page refresh & sync when account changes in Adena
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const restored = await reconnectAdenaSilent()
+      if (!active || !restored?.address) return
+      setAccount(restored)
+      setIsDemoMode(false)
+      flash(`SESSION RESTORED // ${shortAddr(restored.address)} on Onyx Testnet`)
+      await refreshVaults(restored.address)
+
+      subscribeAdenaEvents(async (nextAddr) => {
+        if (!active || !nextAddr) return
+        if (localStorage.getItem(ADENA_CONNECTED_KEY) !== '1') return
+        const addrStr = typeof nextAddr === 'string' ? nextAddr : nextAddr?.address
+        if (!addrStr) return
+        setAccount((prev) => ({ ...(prev || {}), address: addrStr }))
+        setIsDemoMode(false)
+        flash(`ACCOUNT SWITCHED // ${shortAddr(addrStr)}`)
+        await refreshVaults(addrStr)
+      })
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   function triggerSeal(vaultId) {
     if (!vaultId) return
     if (sealTimerRef.current) clearTimeout(sealTimerRef.current)
@@ -322,14 +353,33 @@ export default function App() {
     flash('HANDSHAKE // Connecting to Adena Wallet (onyx-1)...')
     try {
       const acct = await connectAdena()
+      localStorage.setItem(ADENA_CONNECTED_KEY, '1')
       setAccount(acct)
       setIsDemoMode(false)
       clearFormsForLive()
       flash(`SESSION ACTIVE // ${shortAddr(acct.address)} on Onyx Testnet`)
       await refreshVaults(acct.address, { celebrateSeal: true })
+
+      subscribeAdenaEvents(async (nextAddr) => {
+        if (localStorage.getItem(ADENA_CONNECTED_KEY) !== '1') return
+        const addrStr = typeof nextAddr === 'string' ? nextAddr : nextAddr?.address
+        if (!addrStr) return
+        setAccount((prev) => ({ ...(prev || {}), address: addrStr }))
+        setIsDemoMode(false)
+        flash(`ACCOUNT SWITCHED // ${shortAddr(addrStr)}`)
+        await refreshVaults(addrStr)
+      })
     } catch (e) {
       fail(e.message)
     }
+  }
+
+  function handleDisconnect() {
+    localStorage.removeItem(ADENA_CONNECTED_KEY)
+    setAccount(null)
+    setLiveVaults([])
+    setOpenPanel(null)
+    flash('DISCONNECTED // Wallet session cleared.')
   }
 
   async function refreshVaults(addr = account?.address, opts = {}) {
@@ -876,16 +926,28 @@ export default function App() {
                   {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="cyber-btn sm ghost"
-                  onClick={() => {
-                    refreshVaults()
-                    setMobileMenuOpen(false)
-                  }}
-                >
-                  SYNC ONYX RPC
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="cyber-btn sm ghost"
+                    onClick={() => {
+                      refreshVaults()
+                      setMobileMenuOpen(false)
+                    }}
+                  >
+                    SYNC ONYX RPC
+                  </button>
+                  <button
+                    type="button"
+                    className="cyber-btn sm danger"
+                    onClick={() => {
+                      handleDisconnect()
+                      setMobileMenuOpen(false)
+                    }}
+                  >
+                    DISCONNECT
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -1015,13 +1077,22 @@ export default function App() {
                     {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="cyber-btn ghost full"
-                    onClick={() => refreshVaults()}
-                  >
-                    SYNC ONYX RPC
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="cyber-btn ghost full"
+                      onClick={() => refreshVaults()}
+                    >
+                      SYNC ONYX RPC
+                    </button>
+                    <button
+                      type="button"
+                      className="cyber-btn danger full"
+                      onClick={handleDisconnect}
+                    >
+                      DISCONNECT WALLET
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"

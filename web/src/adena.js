@@ -9,8 +9,60 @@ export function isValidGnoAddress(addr) {
   return /^g1[0-9a-z]{38}$/.test((addr || '').trim())
 }
 
+export const ADENA_CONNECTED_KEY = 'kithlock_adena_connected'
+
 export function hasAdena() {
   return typeof window !== 'undefined' && Boolean(window.adena)
+}
+
+async function waitForAdena(timeoutMs = 800) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (hasAdena()) return true
+    await new Promise((r) => setTimeout(r, 80))
+  }
+  return hasAdena()
+}
+
+export async function reconnectAdenaSilent() {
+  if (typeof window === 'undefined') return null
+  if (localStorage.getItem(ADENA_CONNECTED_KEY) !== '1') return null
+
+  const ready = await waitForAdena(800)
+  if (!ready) return null
+
+  try {
+    const acct = await window.adena.GetAccount()
+    if (acct?.status === 'success' && acct?.data?.address) {
+      return acct.data
+    }
+  } catch {
+    // Wallet may be locked or permission revoked; fail silently on auto-restore
+  }
+  return null
+}
+
+let accountChangeHandler = null
+let adenaListenerBound = false
+
+export function subscribeAdenaEvents(onAccountChanged) {
+  accountChangeHandler = typeof onAccountChanged === 'function' ? onAccountChanged : null
+  if (!hasAdena() || typeof window.adena.On !== 'function') return () => {}
+  if (!adenaListenerBound) {
+    try {
+      window.adena.On('changedAccount', (newAddr) => {
+        if (accountChangeHandler) {
+          accountChangeHandler(newAddr)
+        }
+      })
+      adenaListenerBound = true
+    } catch {
+      // Ignore if wallet version doesn't expose event listener
+    }
+  }
+  return () => {
+    accountChangeHandler = null
+  }
 }
 
 export async function connectAdena() {

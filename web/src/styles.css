@@ -271,6 +271,32 @@ body {
   gap: 6px;
 }
 
+/* SIDEBAR TECHNICAL PROVENANCE */
+.rail-provenance {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  opacity: 0.78;
+  display: grid;
+  gap: 4px;
+}
+
+.prov-row {
+  display: flex;
+  justify-content: space-between;
+  letter-spacing: 0.08em;
+}
+
+.prov-path {
+  font-size: 9.5px;
+  color: rgba(132, 179, 171, 0.82);
+  word-break: break-all;
+  line-height: 1.35;
+}
+
 /* MAIN VIEWPORT */
 .viewport {
   padding: 28px 36px 72px;
@@ -441,9 +467,21 @@ body {
   color: #ffc2ce;
 }
 
-.toast-prefix {
-  font-weight: 700;
-  opacity: 0.85;
+.toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.toast-dot.info {
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+
+.toast-dot.error {
+  background: var(--crimson);
+  box-shadow: 0 0 8px var(--crimson);
 }
 
 /* ARCHITECTURAL CYBER PANELS */
@@ -661,6 +699,9 @@ body {
 }
 
 .seal-overlay-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 700;

@@ -499,9 +499,272 @@ body {
 .vault-top {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.vault-top-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+/* HOLOGRAPHIC ORBIT SEAL */
+.orbit-seal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.orbit-seal-sm {
+  width: 76px;
+  height: 76px;
+}
+
+.orbit-seal-lg {
+  width: 132px;
+  height: 132px;
+}
+
+.orbit-seal.seal-pop-in {
+  animation: sealPopIn 480ms cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+}
+
+.orbit-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: slowSpin 16s linear infinite;
+}
+
+.orbit-dashed-ring {
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(20, 241, 217, 0.55);
+  animation: slowSpinReverse 10s linear infinite;
+}
+
+.orbit-seal-lg .orbit-dashed-ring {
+  inset: 20px;
+  border-width: 2px;
+}
+
+.orbit-seal.is-alert .orbit-dashed-ring {
+  border-color: rgba(245, 158, 11, 0.65);
+}
+
+.orbit-core {
+  position: relative;
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    circle,
+    rgba(20, 241, 217, 0.22) 0%,
+    rgba(5, 24, 22, 0.88) 72%
+  );
+  border: 1px solid rgba(20, 241, 217, 0.45);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.4);
+}
+
+.orbit-seal-lg .orbit-core {
+  width: 66px;
+  height: 66px;
+}
+
+.orbit-seal.is-alert .orbit-core {
+  background: radial-gradient(
+    circle,
+    rgba(245, 158, 11, 0.24) 0%,
+    rgba(30, 20, 6, 0.9) 72%
+  );
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.42);
+}
+
+.orbit-core-logo {
+  width: 27px;
+  height: 27px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px rgba(20, 241, 217, 0.65));
+  animation: sealBreathe 3.2s ease-in-out infinite;
+}
+
+.orbit-seal-lg .orbit-core-logo {
+  width: 46px;
+  height: 46px;
+}
+
+.orbit-seal.is-alert .orbit-core-logo {
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.7));
+}
+
+/* STAMP SLAM-DOWN & SHOCKWAVE OVERLAY */
+.seal-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  background: radial-gradient(
+    circle,
+    rgba(6, 40, 36, 0.84) 0%,
+    rgba(3, 14, 13, 0.68) 100%
+  );
+  animation: sealOverlayLifecycle 1.85s ease forwards;
+}
+
+.seal-stage {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.seal-slam-wrap {
+  position: relative;
+  z-index: 2;
+  animation: stampSlamDown 520ms cubic-bezier(0.2, 0.9, 0.25, 1.15) forwards;
+}
+
+.seal-shockwave {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(20, 241, 217, 0.85);
+  box-shadow: 0 0 24px rgba(20, 241, 217, 0.55);
+  opacity: 0;
+  animation: shockwaveExpand 950ms ease-out 260ms forwards;
+}
+
+.seal-shockwave.is-alert {
+  border-color: rgba(245, 158, 11, 0.9);
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.55);
+}
+
+.seal-overlay-badge {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 5px 14px;
+  color: #14f1d9;
+  background: rgba(5, 24, 22, 0.9);
+  border: 1px solid rgba(20, 241, 217, 0.55);
+  box-shadow: 0 0 16px rgba(20, 241, 217, 0.3);
+  animation: sealBadgeIn 420ms ease 240ms both;
+}
+
+.seal-overlay-badge.is-alert {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.6);
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.3);
+}
+
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes slowSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sealBreathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes stampSlamDown {
+  0% {
+    transform: scale(2.3) rotate(-18deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(0.92) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes shockwaveExpand {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes sealBadgeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sealOverlayLifecycle {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes sealPopIn {
+  0% {
+    transform: scale(1.4);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .tag-row {
@@ -1420,5 +1683,30 @@ code {
   .lookup-controls input {
     flex: 1;
     width: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  .vault-top-right {
+    gap: 12px;
+  }
+
+  .orbit-seal-sm {
+    width: 60px;
+    height: 60px;
+  }
+
+  .orbit-seal-sm .orbit-dashed-ring {
+    inset: 9px;
+  }
+
+  .orbit-seal-sm .orbit-core {
+    width: 30px;
+    height: 30px;
+  }
+
+  .orbit-seal-sm .orbit-core-logo {
+    width: 21px;
+    height: 21px;
   }
 }

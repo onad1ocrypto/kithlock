@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_REALM_PATH,
   DEFAULT_RPC_URL,
@@ -74,6 +74,50 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function KithLockOrbitSeal({ vaultId, isAlert = false, size = 'sm', popIn = false }) {
+  const pathId = `seal-path-${vaultId}-${size}`
+  const ringStroke = isAlert ? 'rgba(245, 158, 11, 0.45)' : 'rgba(20, 241, 217, 0.35)'
+  const textFill = isAlert ? '#f59e0b' : '#14f1d9'
+  const ringText = isAlert
+    ? '• RECOVERY ACTIVE • QUORUM LOCK'
+    : '• KITHLOCK SEALED • GUARDIAN OK'
+
+  return (
+    <div
+      className={`orbit-seal orbit-seal-${size} ${isAlert ? 'is-alert' : ''} ${
+        popIn ? 'seal-pop-in' : ''
+      }`}
+      title={isAlert ? 'Recovery Sequence Active — Quorum Locked' : 'KithLock Sealed — Guardians Armed'}
+    >
+      {/* Layer 1: Outer Rotating Text Ring */}
+      <svg className="orbit-svg" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <path
+            id={pathId}
+            d="M 60, 60 m -46, 0 a 46,46 0 1,1 92,0 a 46,46 0 1,1 -92,0"
+          />
+        </defs>
+        <circle cx="60" cy="60" r="56" fill="none" stroke={ringStroke} strokeWidth="1.2" />
+        <text fill={textFill} fontSize="8.2" fontWeight="700" letterSpacing="2.2">
+          <textPath href={`#${pathId}`}>{ringText}</textPath>
+        </text>
+      </svg>
+
+      {/* Layer 2: Counter-Rotating Dashed Ring */}
+      <div className="orbit-dashed-ring" aria-hidden="true" />
+
+      {/* Layer 3: Glowing Core + Logo */}
+      <div className="orbit-core">
+        <img
+          src="/kithlock-mark.png"
+          alt="KithLock Guardian Seal"
+          className="orbit-core-logo"
+        />
+      </div>
+    </div>
+  )
+}
+
 function SegmentedTimelock({ total, remaining, ready }) {
   const segments = Math.min(Math.max(total, 1), 20)
   const elapsed = Math.max(0, total - remaining)
@@ -129,6 +173,34 @@ export default function App() {
 
   // Copy-to-clipboard transient feedback key (e.g. "1:g1...")
   const [copiedKey, setCopiedKey] = useState('')
+
+  // Holographic Orbit Seal slam-down & corner pop-in state
+  const [sealedVaultId, setSealedVaultId] = useState(null)
+  const [poppedVaultId, setPoppedVaultId] = useState(null)
+  const sealTimerRef = useRef(null)
+  const popTimerRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (sealTimerRef.current) clearTimeout(sealTimerRef.current)
+      if (popTimerRef.current) clearTimeout(popTimerRef.current)
+    }
+  }, [])
+
+  function triggerSeal(vaultId) {
+    if (!vaultId) return
+    if (sealTimerRef.current) clearTimeout(sealTimerRef.current)
+    if (popTimerRef.current) clearTimeout(popTimerRef.current)
+    setPoppedVaultId(null)
+    setSealedVaultId(vaultId)
+    sealTimerRef.current = setTimeout(() => {
+      setSealedVaultId(null)
+      setPoppedVaultId(vaultId)
+      popTimerRef.current = setTimeout(() => {
+        setPoppedVaultId(null)
+      }, 520)
+    }, 1850)
+  }
 
   const activeAddress = isDemoMode
     ? DEMO_ACTORS.find((a) => a.id === demoActorId)?.addr || DEMO_ACTORS[0].addr
@@ -254,14 +326,14 @@ export default function App() {
       setIsDemoMode(false)
       clearFormsForLive()
       flash(`SESSION ACTIVE // ${shortAddr(acct.address)} on Onyx Testnet`)
-      await refreshVaults(acct.address)
+      await refreshVaults(acct.address, { celebrateSeal: true })
     } catch (e) {
       fail(e.message)
     }
   }
 
-  async function refreshVaults(addr = account?.address) {
-    if (!addr) return
+  async function refreshVaults(addr = account?.address, opts = {}) {
+    if (!addr) return []
     flash('SYNCING // Querying Onyx testnet RPC...')
     try {
       const raw = await queryEval(rpcUrl, realmPath, `GetVaultsForAddressJSON("${addr}")`)
@@ -273,8 +345,17 @@ export default function App() {
           ? `SYNC COMPLETE // Loaded ${parsed.length} live vault(s) for ${shortAddr(addr)}`
           : `CONNECTED // No vaults yet for ${shortAddr(addr)}. Open 02 / DEPLOY VAULT to create one.`
       )
+      if (opts.celebrateSeal) {
+        const guarded = parsed.find((v) => v.guardians && v.guardians.length > 0)
+        if (guarded) triggerSeal(guarded.id)
+      } else if (opts.sealNewest && parsed.length > 0) {
+        const newest = parsed[parsed.length - 1]
+        if (newest?.guardians?.length > 0) triggerSeal(newest.id)
+      }
+      return parsed
     } catch (e) {
       fail(`RPC query failed (${e.message}). Verify RPC URL & Realm Path in Config.`)
+      return []
     }
   }
 
@@ -358,6 +439,7 @@ export default function App() {
       setDemoState((prev) => ({ ...prev, vaults: [...prev.vaults, newVault] }))
       flash(`VAULT DEPLOYED // #0${nextId} (${newVault.label}) armed in simulator.`)
       switchTab('vaults')
+      triggerSeal(nextId)
       return
     }
 
@@ -376,8 +458,8 @@ export default function App() {
       flash('BROADCASTED // Waiting for Onyx block confirmation...')
       clearFormsForLive()
       await sleep(2500)
-      await refreshVaults(account.address)
       switchTab('vaults')
+      await refreshVaults(account.address, { sealNewest: true })
     } catch (err) {
       fail(err.message)
     }
@@ -478,10 +560,11 @@ export default function App() {
         ),
       }))
       setNewGuardianAddr('')
+      triggerSeal(vaultId)
       return flash(`GUARDIAN ADDED // ${actorMeta(g).label} enrolled on VAULT #${vaultId}`)
     }
 
-    await runLiveAction('AddGuardian', [vaultId, g])
+    await runLiveAction('AddGuardian', [vaultId, g], { sealVaultId: vaultId })
     setNewGuardianAddr('')
   }
 
@@ -503,13 +586,14 @@ export default function App() {
             : v
         ),
       }))
+      triggerSeal(vaultId)
       return flash(`GUARDIAN REVOKED // ${actorMeta(g).label} removed from VAULT #${vaultId}`)
     }
 
-    await runLiveAction('RemoveGuardian', [vaultId, g])
+    await runLiveAction('RemoveGuardian', [vaultId, g], { sealVaultId: vaultId })
   }
 
-  async function runLiveAction(func, args) {
+  async function runLiveAction(func, args, opts = {}) {
     if (!account) return fail('Connect Adena Wallet first.')
     flash(`SIGNING // Confirm ${func} in Adena Wallet...`)
     try {
@@ -523,6 +607,7 @@ export default function App() {
       flash(`CONFIRMED // ${func} broadcast! Syncing Onyx state...`)
       await sleep(2500)
       await refreshVaults(account.address)
+      if (opts.sealVaultId) triggerSeal(opts.sealVaultId)
     } catch (err) {
       fail(err.message)
     }
@@ -539,7 +624,11 @@ export default function App() {
 
     if (!isDemoMode) {
       const args = func === 'InitiateRecovery' ? [id, newOwnerArg.trim()] : [id]
-      return runLiveAction(func, args)
+      return runLiveAction(
+        func,
+        args,
+        func === 'ApproveRecovery' ? { sealVaultId: id } : {}
+      )
     }
 
     const v = vaults.find((item) => item.id === id)
@@ -594,6 +683,7 @@ export default function App() {
           item.id === id ? { ...item, activeProposal: updated } : item
         ),
       }))
+      triggerSeal(id)
       return flash(`SIGNATURE ADDED // Quorum ${nextApprovals.length}/${v.threshold} on VAULT #${id}`)
     }
 
@@ -807,6 +897,8 @@ export default function App() {
                   } else {
                     setIsDemoMode(true)
                     flash('DEMO SANDBOX ACTIVE // Using simulated Alice/Bob/Carol wallets (not real funds).')
+                    const firstGuarded = demoState.vaults.find((v) => v.guardians.length > 0)
+                    if (firstGuarded) triggerSeal(firstGuarded.id)
                   }
                   setMobileMenuOpen(false)
                 }}
@@ -941,6 +1033,8 @@ export default function App() {
                     } else {
                       setIsDemoMode(true)
                       flash('DEMO SANDBOX ACTIVE // Using simulated Alice/Bob/Carol wallets (not real funds).')
+                      const firstGuarded = demoState.vaults.find((v) => v.guardians.length > 0)
+                      if (firstGuarded) triggerSeal(firstGuarded.id)
                     }
                   }}
                 >
@@ -1115,6 +1209,8 @@ export default function App() {
                         onClick={() => {
                           setIsDemoMode(true)
                           flash('DEMO SANDBOX ACTIVE // Sample vaults loaded for testing only.')
+                          const firstGuarded = demoState.vaults.find((v) => v.guardians.length > 0)
+                          if (firstGuarded) triggerSeal(firstGuarded.id)
                         }}
                       >
                         TRY INTERACTIVE DEMO
@@ -1164,6 +1260,28 @@ export default function App() {
                       <div className="corner-tl" />
                       <div className="corner-br" />
 
+                      {/* STAMP SLAM-DOWN & SHOCKWAVE OVERLAY */}
+                      {sealedVaultId === v.id && v.guardians.length > 0 && (
+                        <div className="seal-overlay" aria-live="polite">
+                          <div className="seal-stage">
+                            <div
+                              className={`seal-shockwave ${prop ? 'is-alert' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <div className="seal-slam-wrap">
+                              <KithLockOrbitSeal
+                                vaultId={v.id}
+                                isAlert={Boolean(prop)}
+                                size="lg"
+                              />
+                            </div>
+                          </div>
+                          <div className={`seal-overlay-badge ${prop ? 'is-alert' : ''}`}>
+                            {prop ? '✓ QUORUM SIGNATURE SEALED' : '✓ GUARDIAN QUORUM SEALED'}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="vault-top">
                         <div>
                           <div className="tag-row">
@@ -1175,10 +1293,20 @@ export default function App() {
                           <h2 className="vault-title">{v.label}</h2>
                         </div>
 
-                        <div className="vault-bal">
-                          <span className="bal-k">LOCKED BALANCE</span>
-                          <div className="bal-v">
-                            {formatGnot(v.balance)} <span>GNOT</span>
+                        <div className="vault-top-right">
+                          {v.guardians.length > 0 && (
+                            <KithLockOrbitSeal
+                              vaultId={v.id}
+                              isAlert={Boolean(prop)}
+                              size="sm"
+                              popIn={poppedVaultId === v.id}
+                            />
+                          )}
+                          <div className="vault-bal">
+                            <span className="bal-k">LOCKED BALANCE</span>
+                            <div className="bal-v">
+                              {formatGnot(v.balance)} <span>GNOT</span>
+                            </div>
                           </div>
                         </div>
                       </div>

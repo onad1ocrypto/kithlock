@@ -97,7 +97,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
 
   const [account, setAccount] = useState(null)
-  const [isDemoMode, setIsDemoMode] = useState(true)
+  const [isDemoMode, setIsDemoMode] = useState(false)
   const [demoState, setDemoState] = useState(createInitialDemoState)
   const [demoActorId, setDemoActorId] = useState('owner')
   const [liveVaults, setLiveVaults] = useState([])
@@ -711,33 +711,45 @@ export default function App() {
           <div className="rail-bottom">
             <div className="identity-card">
               <div className="id-head">
-                <span className={`pulse-dot ${isDemoMode ? 'amber' : 'lime'}`} />
-                <span>{isDemoMode ? 'SIMULATED KEY' : 'ADENA WALLET'}</span>
+                <span className={`pulse-dot ${isDemoMode ? 'amber' : account ? 'lime' : 'amber'}`} />
+                <span>
+                  {isDemoMode
+                    ? 'DEMO SANDBOX KEY'
+                    : account
+                    ? 'ADENA CONNECTED'
+                    : 'WALLET NOT LINKED'}
+                </span>
               </div>
-              <div className="id-addr">{shortAddr(activeAddress) || 'DISCONNECTED'}</div>
+              <div className="id-addr">{shortAddr(activeAddress) || 'NOT CONNECTED'}</div>
               <div className="id-actions">
-                {isDemoMode ? (
+                {!account ? (
                   <button type="button" className="cyber-btn primary full" onClick={handleConnect}>
                     {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="cyber-btn ghost full"
-                      onClick={() => refreshVaults()}
-                    >
-                      SYNC ONYX RPC
-                    </button>
-                    <button
-                      type="button"
-                      className="cyber-btn subtle full"
-                      onClick={() => setIsDemoMode(true)}
-                    >
-                      SWITCH TO DEMO
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="cyber-btn ghost full"
+                    onClick={() => refreshVaults()}
+                  >
+                    SYNC ONYX RPC
+                  </button>
                 )}
+                <button
+                  type="button"
+                  className="cyber-btn subtle full"
+                  onClick={() => {
+                    if (isDemoMode) {
+                      setIsDemoMode(false)
+                      flash('EXITED DEMO // Switched back to Live Onyx Testnet mode.')
+                    } else {
+                      setIsDemoMode(true)
+                      flash('DEMO SANDBOX ACTIVE // Using simulated Alice/Bob/Carol wallets (not real funds).')
+                    }
+                  }}
+                >
+                  {isDemoMode ? 'EXIT DEMO (LIVE MODE)' : 'TRY DEMO SANDBOX'}
+                </button>
                 <button
                   type="button"
                   className="cyber-btn subtle full"
@@ -886,21 +898,50 @@ export default function App() {
           {tab === 'vaults' && (
             <section className="stack">
               {vaults.length === 0 ? (
-                <div className="cyber-panel empty-state">
-                  <div className="panel-label">NO VAULTS FOR {shortAddr(activeAddress)}</div>
-                  <p className="lead" style={{ margin: '0 auto 18px' }}>
-                    You haven&apos;t created a KithLock vault with this wallet yet (and aren&apos;t
-                    listed as a guardian on any vault yet). Create your first vault with your own
-                    backup wallets or trusted friends!
-                  </p>
-                  <button
-                    type="button"
-                    className="cyber-btn primary"
-                    onClick={() => switchTab('create')}
-                  >
-                    + DEPLOY YOUR FIRST VAULT
-                  </button>
-                </div>
+                !isDemoMode && !account ? (
+                  <div className="cyber-panel empty-state">
+                    <div className="panel-label">LIVE ONYX-1 // READY TO CONNECT</div>
+                    <h2 className="vault-title" style={{ marginBottom: 10 }}>
+                      Connect Your Adena Wallet
+                    </h2>
+                    <p className="lead" style={{ margin: '0 auto 22px' }}>
+                      No vaults are shown yet because you haven&apos;t connected a wallet. Connect{' '}
+                      <strong>Adena Wallet</strong> to create your own vault with your own backup
+                      wallets or trusted friends — or try the interactive Demo Sandbox first.
+                    </p>
+                    <div className="rec-actions" style={{ justifyContent: 'center' }}>
+                      <button type="button" className="cyber-btn primary" onClick={handleConnect}>
+                        LINK ADENA WALLET (LIVE ONYX)
+                      </button>
+                      <button
+                        type="button"
+                        className="cyber-btn cyan-outline"
+                        onClick={() => {
+                          setIsDemoMode(true)
+                          flash('DEMO SANDBOX ACTIVE // Sample vaults loaded for testing only.')
+                        }}
+                      >
+                        TRY INTERACTIVE DEMO
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="cyber-panel empty-state">
+                    <div className="panel-label">NO VAULTS FOR {shortAddr(activeAddress)}</div>
+                    <p className="lead" style={{ margin: '0 auto 18px' }}>
+                      You haven&apos;t created a KithLock vault with this wallet yet (and aren&apos;t
+                      listed as a guardian on any vault yet). Create your first vault with your own
+                      backup wallets or trusted friends!
+                    </p>
+                    <button
+                      type="button"
+                      className="cyber-btn primary"
+                      onClick={() => switchTab('create')}
+                    >
+                      + DEPLOY YOUR FIRST VAULT
+                    </button>
+                  </div>
+                )
               ) : (
                 vaults.map((v) => {
                   const prop = v.activeProposal
@@ -1082,7 +1123,7 @@ export default function App() {
 
                       {/* GUARDIAN SECURITY NODES */}
                       <div className="nodes-wrap">
-                        <div className="section-micro">GUARDIAN MATRIX</div>
+                        <div className="section-micro">TRUSTED GUARDIANS</div>
                         <div className="nodes-grid">
                           {v.guardians.map((g, idx) => {
                             const signed = prop?.approvals.includes(g)
@@ -1090,7 +1131,7 @@ export default function App() {
                             return (
                               <div key={g} className={`node-card ${signed ? 'signed' : ''}`}>
                                 <div className="node-top">
-                                  <span className="node-idx">NODE 0{idx + 1}</span>
+                                  <span className="node-idx">GUARDIAN 0{idx + 1}</span>
                                   <span className={`node-state ${signed ? 'signed' : ''}`}>
                                     {signed ? 'SIGNED' : 'STANDBY'}
                                   </span>

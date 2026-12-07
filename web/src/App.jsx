@@ -95,6 +95,7 @@ export default function App() {
   const [rpcUrl, setRpcUrl] = useState(DEFAULT_RPC_URL)
   const [realmPath, setRealmPath] = useState(DEFAULT_REALM_PATH)
   const [showSettings, setShowSettings] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const [account, setAccount] = useState(null)
   const [isDemoMode, setIsDemoMode] = useState(false)
@@ -618,9 +619,14 @@ export default function App() {
     }
   }
 
+  const hasActiveAlert = stats.activeRecoveries > 0
+
   return (
     <>
-      <div className="bg-video-wrap" aria-hidden="true">
+      <div
+        className={`bg-video-wrap ${hasActiveAlert ? 'state-alert' : 'state-safe'}`}
+        aria-hidden="true"
+      >
         <video
           className="bg-video"
           src="/bg-animation.mp4"
@@ -628,8 +634,172 @@ export default function App() {
           loop
           muted
           playsInline
+          preload="metadata"
         />
-        <div className="bg-video-scrim" />
+        <div className={`bg-video-scrim ${hasActiveAlert ? 'state-alert' : 'state-safe'}`} />
+      </div>
+
+      {/* MOBILE COMPACT STICKY HEADER & TAB BAR (< 1024px) */}
+      <div className="mobile-chrome">
+        <header className="mobile-topbar">
+          <div className="mobile-brand">
+            <img src="/kithlock-mark.png" alt="KithLock" className="mobile-mark-img" />
+            <img src="/kithlock-wordmark.png" alt="KithLock" className="mobile-wordmark-img" />
+          </div>
+
+          <div className="mobile-top-right">
+            <div className="mobile-tele-pill" title="Chain block & alert status">
+              <span className="txt-cyan">{stats.height > 0 ? `#${stats.height}` : 'ONYX'}</span>
+              <span className="m-sep">/</span>
+              <span className={hasActiveAlert ? 'txt-amber' : 'txt-lime'}>
+                {hasActiveAlert ? `${stats.activeRecoveries} ALERT` : 'SAFE'}
+              </span>
+            </div>
+
+            {!account ? (
+              <button
+                type="button"
+                className="cyber-btn xs primary"
+                onClick={handleConnect}
+              >
+                LINK ADENA
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="cyber-btn xs ghost"
+                onClick={() => refreshVaults()}
+              >
+                {shortAddr(account.address).slice(0, 6)}..
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`cyber-btn xs ${mobileMenuOpen ? 'cyan-outline' : 'subtle'}`}
+              onClick={() => setMobileMenuOpen((o) => !o)}
+              aria-label="Toggle Wallet and RPC Menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? '✕' : '⚙'}
+            </button>
+          </div>
+        </header>
+
+        {/* MOBILE HORIZONTAL SCROLLABLE TAB BAR */}
+        <nav className="mobile-tabs" aria-label="Mobile navigation">
+          <button
+            type="button"
+            className={`m-tab ${tab === 'vaults' ? 'active' : ''}`}
+            onClick={() => {
+              switchTab('vaults')
+              setMobileMenuOpen(false)
+            }}
+          >
+            <span>01 VAULTS</span>
+            <span className="m-tab-count">{vaults.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`m-tab ${tab === 'create' ? 'active' : ''}`}
+            onClick={() => {
+              switchTab('create')
+              setMobileMenuOpen(false)
+            }}
+          >
+            <span>02 DEPLOY</span>
+          </button>
+          <button
+            type="button"
+            className={`m-tab ${tab === 'guardian' ? 'active' : ''}`}
+            onClick={() => {
+              switchTab('guardian')
+              setMobileMenuOpen(false)
+            }}
+          >
+            <span>03 GUARDIAN</span>
+          </button>
+          <button
+            type="button"
+            className={`m-tab ${tab === 'howto' ? 'active' : ''}`}
+            onClick={() => {
+              switchTab('howto')
+              setMobileMenuOpen(false)
+            }}
+          >
+            <span>04 GUIDE</span>
+          </button>
+        </nav>
+
+        {/* MOBILE EXPANDABLE WALLET & RPC DRAWER */}
+        {mobileMenuOpen && (
+          <div className="mobile-drawer">
+            <div className="mobile-drawer-row">
+              <div className="id-head">
+                <span className={`pulse-dot ${isDemoMode ? 'amber' : account ? 'lime' : 'amber'}`} />
+                <span>
+                  {isDemoMode
+                    ? 'DEMO SANDBOX KEY'
+                    : account
+                    ? 'ADENA CONNECTED'
+                    : 'WALLET NOT LINKED'}
+                </span>
+              </div>
+              <span className="mobile-drawer-addr">{shortAddr(activeAddress) || 'NOT CONNECTED'}</span>
+            </div>
+            <div className="mobile-drawer-actions">
+              {!account ? (
+                <button
+                  type="button"
+                  className="cyber-btn sm primary"
+                  onClick={() => {
+                    handleConnect()
+                    setMobileMenuOpen(false)
+                  }}
+                >
+                  {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="cyber-btn sm ghost"
+                  onClick={() => {
+                    refreshVaults()
+                    setMobileMenuOpen(false)
+                  }}
+                >
+                  SYNC ONYX RPC
+                </button>
+              )}
+              <button
+                type="button"
+                className="cyber-btn sm cyan-outline"
+                onClick={() => {
+                  if (isDemoMode) {
+                    setIsDemoMode(false)
+                    flash('EXITED DEMO // Switched back to Live Onyx Testnet mode.')
+                  } else {
+                    setIsDemoMode(true)
+                    flash('DEMO SANDBOX ACTIVE // Using simulated Alice/Bob/Carol wallets (not real funds).')
+                  }
+                  setMobileMenuOpen(false)
+                }}
+              >
+                {isDemoMode ? 'EXIT DEMO (LIVE)' : 'TRY DEMO SANDBOX'}
+              </button>
+              <button
+                type="button"
+                className="cyber-btn sm subtle"
+                onClick={() => {
+                  setShowSettings((s) => !s)
+                  setMobileMenuOpen(false)
+                }}
+              >
+                {showSettings ? 'HIDE RPC CONFIG' : 'RPC / REALM CONFIG'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="shell">

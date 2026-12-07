@@ -43,6 +43,7 @@ body {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  background-color: #050f0f;
 }
 
 .bg-video {
@@ -50,16 +51,38 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+  opacity: 0.48;
+  filter: saturate(0.85) contrast(0.95);
+  transition: all 700ms ease;
+}
+
+.bg-video-wrap.state-alert .bg-video {
+  opacity: 0.62;
+  filter: saturate(1.12) contrast(1.02);
 }
 
 .bg-video-scrim {
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    ellipse at center,
-    rgba(4, 12, 12, 0.28) 0%,
-    rgba(4, 12, 12, 0.52) 100%
+    circle at 35% 30%,
+    rgba(5, 18, 17, 0.9) 0%,
+    rgba(5, 10, 12, 0.68) 100%
   );
+  transition: all 700ms ease;
+}
+
+.bg-video-scrim.state-alert {
+  background: radial-gradient(
+    circle at 35% 30%,
+    rgba(5, 18, 17, 0.82) 0%,
+    rgba(5, 10, 12, 0.42) 100%
+  );
+}
+
+/* MOBILE STICKY CHROME (HIDDEN ON DESKTOP >= 1024px) */
+.mobile-chrome {
+  display: none;
 }
 
 /* APP SHELL: 2-COLUMN COMMAND ARCHITECTURE */
@@ -76,8 +99,9 @@ body {
   position: sticky;
   top: 0;
   height: 100vh;
-  background: rgba(5, 20, 19, 0.84);
-  backdrop-filter: blur(12px);
+  background: rgba(6, 22, 20, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-right: 1px solid var(--line);
   padding: 24px 18px;
   display: flex;
@@ -277,8 +301,9 @@ body {
   display: flex;
   align-items: center;
   gap: 22px;
-  background: rgba(13, 41, 39, 0.86);
-  backdrop-filter: blur(10px);
+  background: rgba(6, 26, 24, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--line);
   padding: 12px 18px;
 }
@@ -317,7 +342,9 @@ body {
 
 /* SANDBOX RIBBON */
 .sim-ribbon {
-  background: linear-gradient(90deg, rgba(255, 159, 28, 0.09), rgba(13, 41, 39, 0.95));
+  background: linear-gradient(90deg, rgba(255, 159, 28, 0.1), rgba(6, 26, 24, 0.86));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 159, 28, 0.35);
   padding: 14px 16px;
   margin-bottom: 18px;
@@ -420,10 +447,12 @@ body {
 
 .cyber-panel {
   position: relative;
-  background: rgba(13, 41, 39, 0.86);
-  backdrop-filter: blur(10px);
+  background: rgba(6, 26, 24, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--line);
   padding: 22px;
+  transition: border-color 700ms ease, background-color 700ms ease;
 }
 
 .vault-panel.alert-border {
@@ -893,6 +922,12 @@ body {
   font-size: 11px;
 }
 
+.cyber-btn.xs {
+  padding: 6px 9px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
 .cyber-btn.full {
   width: 100%;
 }
@@ -1033,23 +1068,223 @@ code {
   font-size: 12px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
+  .mobile-chrome {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: rgba(5, 19, 18, 0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .mobile-mark-img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: drop-shadow(0 0 8px rgba(20, 241, 201, 0.28));
+  }
+
+  .mobile-wordmark-img {
+    height: 15px;
+    width: auto;
+    object-fit: contain;
+  }
+
+  .mobile-top-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .mobile-tele-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 5px 7px;
+    background: rgba(6, 26, 24, 0.9);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+  }
+
+  .m-sep {
+    color: var(--muted);
+    opacity: 0.5;
+  }
+
+  .mobile-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px 9px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .mobile-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .m-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    padding: 6px 9px;
+    background: rgba(6, 26, 24, 0.72);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .m-tab.active {
+    color: var(--cyan);
+    background: rgba(20, 241, 201, 0.12);
+    border-color: rgba(20, 241, 201, 0.45);
+  }
+
+  .m-tab-count {
+    font-size: 10px;
+    padding: 0 5px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
+
+  .mobile-drawer {
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--line);
+    background: rgba(4, 16, 15, 0.96);
+    display: grid;
+    gap: 10px;
+  }
+
+  .mobile-drawer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .mobile-drawer-addr {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+
+  .mobile-drawer-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
   .shell {
     grid-template-columns: 1fr;
   }
+
   .rail {
-    position: static;
-    height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--line);
+    display: none;
   }
+
   .viewport {
-    padding: 20px 16px 56px;
+    padding: 18px 14px 56px;
   }
+
+  .hero-strip {
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+
+  .hero-title {
+    font-size: 23px;
+  }
+
+  .hero-metrics {
+    width: 100%;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+
+  .metric-v {
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 720px) {
+  .mobile-topbar {
+    padding: 9px 12px;
+    gap: 6px;
+  }
+
+  .mobile-mark-img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .mobile-wordmark-img {
+    height: 12.5px;
+  }
+
+  .mobile-top-right {
+    gap: 5px;
+  }
+
+  .mobile-tele-pill {
+    font-size: 9.5px;
+    padding: 4px 6px;
+  }
+
+  .cyber-btn.xs {
+    padding: 5px 8px;
+    font-size: 9.5px;
+  }
+
   .spec-grid,
   .grid-2,
   .grid-3,
   .phase-grid {
     grid-template-columns: 1fr;
+  }
+
+  .vault-bal {
+    text-align: left;
+  }
+
+  .lookup-controls {
+    width: 100%;
+  }
+
+  .lookup-controls input {
+    flex: 1;
+    width: auto;
   }
 }

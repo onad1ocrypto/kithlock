@@ -498,7 +498,20 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <>
+      <div className="bg-video-wrap" aria-hidden="true">
+        <video
+          className="bg-video"
+          src="/bg-animation.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+        />
+        <div className="bg-video-scrim" />
+      </div>
+
+      <div className="shell">
       {/* LEFT TACTICAL SIDEBAR */}
       <aside className="rail">
         <div className="rail-top">
@@ -1164,6 +1177,7 @@ export default function App() {
           </section>
         )}
       </main>
-    </div>
+      </div>
+    </>
   )
 }

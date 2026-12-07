@@ -1128,6 +1128,7 @@ export default function App() {
                           {v.guardians.map((g, idx) => {
                             const signed = prop?.approvals.includes(g)
                             const meta = actorMeta(g)
+                            const hasDistinctLabel = meta.label !== shortAddr(g)
                             return (
                               <div key={g} className={`node-card ${signed ? 'signed' : ''}`}>
                                 <div className="node-top">
@@ -1136,8 +1137,10 @@ export default function App() {
                                     {signed ? 'SIGNED' : 'STANDBY'}
                                   </span>
                                 </div>
-                                <div className="node-name">{meta.label}</div>
-                                <div className="node-addr">{shortAddr(g)}</div>
+                                <div className="node-name" title={g}>
+                                  {meta.label}
+                                </div>
+                                {hasDistinctLabel && <div className="node-addr">{shortAddr(g)}</div>}
                                 {panelOpen === 'guardians' && (
                                   <button
                                     type="button"

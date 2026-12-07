@@ -3,7 +3,7 @@
 export const DEFAULT_RPC_URL = 'https://rpc.onyx.testnets.gno.land:443'
 export const DEFAULT_CHAIN_ID = 'onyx-1'
 export const DEFAULT_REALM_PATH =
-  'gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/vault'
+  'gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/v1/vault'
 
 export function isValidGnoAddress(addr) {
   return /^g1[0-9a-z]{38}$/.test((addr || '').trim())

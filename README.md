@@ -13,12 +13,11 @@
 | Component | On-Chain Path | Block Height | TX Hash |
 | --- | --- | --- | --- |
 | **Pure Recovery Package (`/p/`)** | `gno.land/p/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/recovery` | `1694866` | `KqasNCCeJKG13f3wrAWXvdE8XNyIV634sDyAcKbj66c=` |
-| **Smart Vault Realm (`/r/`)** | `gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/vault` | `1694867` | `oIFvqYBChozzOAVskPPrVbYr6Xc3v/2IcgQPqE2X5vQ=` |
-| **Live Demo Vault #1 (`1 GNOT` locked)** | `CreateVault("KithLock Genesis Vault", 2-of-3, 10 blocks)` | `1694903` | `Ke+5V84dwD2J00wYlmSqcEcZ05yMjsFsbyTDWxao7k8=` |
+| **Smart Vault Realm (`/r/`)** | `gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/v1/vault` | `1695489` | `U7OWVQzt7+z5e55KbaOu9kTzYK0VByG+BK/YLwwVbec=` |
 
 - **Live Web App (Vercel):** https://kithlock.vercel.app/
 - **Onyx RPC:** `https://rpc.onyx.testnets.gno.land:443`
-- **Live `gnoweb` Explorer:** https://onyx.testnets.gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/vault
+- **Live `gnoweb` Explorer:** https://onyx.testnets.gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/v1/vault
 
 ---
 
@@ -54,7 +53,7 @@ gno test -v ./...
 
 ### 2. Query Live Onyx Deployment via CLI
 ```powershell
-gnokey query vm/qrender -data "gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/vault:" -remote https://rpc.onyx.testnets.gno.land:443
+gnokey query vm/qrender -data "gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/v1/vault:" -remote https://rpc.onyx.testnets.gno.land:443
 ```
 
 ### 3. Run the Web UI

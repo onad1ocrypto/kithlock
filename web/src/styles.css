@@ -291,9 +291,11 @@ body {
 }
 
 .prov-path {
-  font-size: 9.5px;
+  font-size: 9px;
   color: rgba(132, 179, 171, 0.82);
-  word-break: break-all;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   line-height: 1.35;
 }
 

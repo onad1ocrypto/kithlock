@@ -124,7 +124,7 @@ function sleep(ms) {
 
 function shortRealmPath(path) {
   if (!path) return ''
-  return path.replace(/(g1[0-9a-z]{4})[0-9a-z]+([0-9a-z]{4})/g, '$1...$2')
+  return path.replace(/(g1[0-9a-z]{2})[0-9a-z]+([0-9a-z]{4})/g, '$1...$2')
 }
 
 function LockIcon() {

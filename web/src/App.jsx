@@ -5,6 +5,7 @@ import {
   callRealm,
   connectAdena,
   hasAdena,
+  isValidGnoAddress,
   queryEval,
 } from './adena.js'
 
@@ -69,10 +70,8 @@ function shortAddr(addr) {
   return `${addr.slice(0, 8)}...${addr.slice(-6)}`
 }
 
-function actorMeta(addr) {
-  const found = DEMO_ACTORS.find((a) => a.addr === addr)
-  if (found) return { label: found.name, code: found.code }
-  return { label: shortAddr(addr), code: 'EXT' }
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function SegmentedTimelock({ total, remaining, ready }) {
@@ -107,25 +106,40 @@ export default function App() {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
+  // Inline vault action panel state
   const [openPanel, setOpenPanel] = useState(null)
   const [amountInput, setAmountInput] = useState('0.5')
   const [withdrawTo, setWithdrawTo] = useState('')
   const [newGuardianAddr, setNewGuardianAddr] = useState('')
 
-  const [label, setLabel] = useState('COLD STORAGE // 03')
-  const [guardiansCSV, setGuardiansCSV] = useState(
-    `${DEMO_ACTORS[1].addr}, ${DEMO_ACTORS[2].addr}, ${DEMO_ACTORS[3].addr}`
-  )
-  const [threshold, setThreshold] = useState(2)
+  // Create vault form — ALWAYS starts empty so users NEVER accidentally bind unknown addresses!
+  const [label, setLabel] = useState('')
+  const [guardianInputs, setGuardianInputs] = useState(['', ''])
+  const [threshold, setThreshold] = useState(1)
   const [timelock, setTimelock] = useState(10)
-  const [initialGnot, setInitialGnot] = useState('1.5')
+  const [initialGnot, setInitialGnot] = useState('0.5')
 
-  const [recVaultId, setRecVaultId] = useState('2')
-  const [recNewOwner, setRecNewOwner] = useState(DEMO_ACTORS[4].addr)
+  // Guardian portal form — starts empty
+  const [recVaultId, setRecVaultId] = useState('')
+  const [recNewOwner, setRecNewOwner] = useState('')
+
+  // Live vault lookup by ID
+  const [lookupId, setLookupId] = useState('')
 
   const activeAddress = isDemoMode
     ? DEMO_ACTORS.find((a) => a.id === demoActorId)?.addr || DEMO_ACTORS[0].addr
     : account?.address || ''
+
+  function actorMeta(addr) {
+    if (isDemoMode) {
+      const found = DEMO_ACTORS.find((a) => a.addr === addr)
+      if (found) return { label: found.name, code: found.code }
+    }
+    if (addr && addr === activeAddress) {
+      return { label: `${shortAddr(addr)} (You)`, code: 'YOU' }
+    }
+    return { label: shortAddr(addr), code: 'KEY' }
+  }
 
   const vaults = useMemo(() => {
     if (!isDemoMode) return liveVaults
@@ -147,9 +161,9 @@ export default function App() {
     const ownedCount = vaults.filter((v) => v.owner === activeAddress).length
     const guardedCount = vaults.filter((v) => v.guardians.includes(activeAddress)).length
     const activeRecoveries = vaults.filter((v) => Boolean(v.activeProposal)).length
-    const height = vaults[0]?.currentHeight || demoState.height
+    const height = vaults[0]?.currentHeight || (isDemoMode ? demoState.height : 0)
     return { totalBalance, ownedCount, guardedCount, activeRecoveries, height }
-  }, [vaults, activeAddress, demoState.height])
+  }, [vaults, activeAddress, isDemoMode, demoState.height])
 
   function switchTab(nextTab) {
     setTab(nextTab)
@@ -168,13 +182,51 @@ export default function App() {
     setError(msg)
   }
 
+  function clearFormsForLive() {
+    setLabel('')
+    setGuardianInputs(['', ''])
+    setThreshold(1)
+    setTimelock(10)
+    setInitialGnot('0.5')
+    setRecVaultId('')
+    setRecNewOwner('')
+    setOpenPanel(null)
+  }
+
+  function updateGuardianInput(index, value) {
+    setGuardianInputs((prev) => prev.map((item, i) => (i === index ? value : item)))
+  }
+
+  function addGuardianRow() {
+    setGuardianInputs((prev) => [...prev, ''])
+  }
+
+  function removeGuardianRow(index) {
+    setGuardianInputs((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((_, i) => i !== index)
+      if (threshold > next.length) setThreshold(next.length)
+      return next
+    })
+  }
+
+  function fillDemoGuardians() {
+    setLabel('COLD STORAGE // 03')
+    setGuardianInputs([DEMO_ACTORS[1].addr, DEMO_ACTORS[2].addr, DEMO_ACTORS[3].addr])
+    setThreshold(2)
+    setTimelock(10)
+    setInitialGnot('1.5')
+    flash('DEMO PRESET // Loaded 3 sandbox guardians (Bob, Carol, Dave).')
+  }
+
   async function handleConnect() {
-    flash('HANDSHAKE // Connecting to Adena Wallet...')
+    flash('HANDSHAKE // Connecting to Adena Wallet (onyx-1)...')
     try {
       const acct = await connectAdena()
       setAccount(acct)
       setIsDemoMode(false)
-      flash(`SESSION ACTIVE // ${shortAddr(acct.address)}`)
+      clearFormsForLive()
+      flash(`SESSION ACTIVE // ${shortAddr(acct.address)} on Onyx Testnet`)
       await refreshVaults(acct.address)
     } catch (e) {
       fail(e.message)
@@ -189,9 +241,34 @@ export default function App() {
       const parsed = JSON.parse(raw)
       setLiveVaults(parsed)
       setIsDemoMode(false)
-      flash(`SYNC COMPLETE // ${parsed.length} vault(s) loaded from ${realmPath}`)
+      flash(
+        parsed.length > 0
+          ? `SYNC COMPLETE // Loaded ${parsed.length} live vault(s) for ${shortAddr(addr)}`
+          : `CONNECTED // No vaults yet for ${shortAddr(addr)}. Open 02 / DEPLOY VAULT to create one.`
+      )
     } catch (e) {
-      fail(`RPC query failed (${e.message}). Switch to Simulation Mode to explore locally.`)
+      fail(`RPC query failed (${e.message}). Verify RPC URL & Realm Path in Config.`)
+    }
+  }
+
+  async function handleLookupVault(e) {
+    e.preventDefault()
+    const idNum = Number(lookupId)
+    if (!Number.isInteger(idNum) || idNum < 1) {
+      return fail('Enter a valid Vault ID (e.g. 1).')
+    }
+    flash(`QUERYING // Fetching Vault #${idNum} from Onyx...`)
+    try {
+      const raw = await queryEval(rpcUrl, realmPath, `GetVaultSummaryJSON(${idNum})`)
+      const found = JSON.parse(raw)
+      setLiveVaults((prev) => {
+        const exists = prev.some((v) => v.id === found.id)
+        return exists ? prev.map((v) => (v.id === found.id ? found : v)) : [found, ...prev]
+      })
+      flash(`FOUND // Vault #${found.id} ("${found.label}") loaded from Onyx testnet.`)
+      setLookupId('')
+    } catch (err) {
+      fail(`Vault #${idNum} lookup failed (${err.message}).`)
     }
   }
 
@@ -209,25 +286,39 @@ export default function App() {
 
   async function handleCreateVault(e) {
     e.preventDefault()
-    const guardians = guardiansCSV
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
+    const guardians = guardianInputs.map((s) => s.trim()).filter(Boolean)
     const ugnotAmt = Math.round(Number(initialGnot || 0) * 1_000_000)
 
-    if (guardians.length === 0) return fail('At least 1 guardian address is required.')
+    if (guardians.length === 0) {
+      return fail('Add at least 1 guardian address (your backup wallet or a trusted friend).')
+    }
+    for (let i = 0; i < guardians.length; i++) {
+      if (!isValidGnoAddress(guardians[i])) {
+        return fail(
+          `Guardian #${i + 1} is not a valid Gno address (must start with g1 and be 40 chars).`
+        )
+      }
+      if (guardians[i] === activeAddress) {
+        return fail(
+          `Guardian #${i + 1} cannot be your own primary Owner address. Use a separate backup wallet or trusted friend.`
+        )
+      }
+    }
+    const unique = new Set(guardians)
+    if (unique.size !== guardians.length) {
+      return fail('Duplicate guardian addresses detected. Every guardian must be unique.')
+    }
     if (threshold < 1 || threshold > guardians.length) {
-      return fail(`Threshold M must be between 1 and ${guardians.length}.`)
+      return fail(`Quorum Threshold (M) must be between 1 and ${guardians.length}.`)
     }
 
+    const vaultLabel = label.trim() || 'My KithLock Vault'
+
     if (isDemoMode) {
-      if (guardians.includes(activeAddress)) {
-        return fail('Owner address cannot also be registered as a guardian.')
-      }
       const nextId = demoState.vaults.length + 1
       const newVault = {
         id: nextId,
-        label: label.trim() || `VAULT // 0${nextId}`,
+        label: vaultLabel,
         owner: activeAddress,
         balance: Math.max(0, ugnotAmt),
         threshold: Number(threshold),
@@ -239,24 +330,27 @@ export default function App() {
       }
       setDemoState((prev) => ({ ...prev, vaults: [...prev.vaults, newVault] }))
       flash(`VAULT DEPLOYED // #0${nextId} (${newVault.label}) armed in simulator.`)
-      setTab('vaults')
+      switchTab('vaults')
       return
     }
 
     if (!account) return fail('Connect Adena Wallet first.')
-    flash('BROADCASTING // Deploying CreateVault on Onyx...')
+    flash('SIGNING // Confirm CreateVault in Adena Wallet...')
     try {
       const send = ugnotAmt > 0 ? `${ugnotAmt}ugnot` : ''
       await callRealm({
         realmPath,
         func: 'CreateVault',
-        args: [label, guardians.join(','), threshold, timelock],
+        args: [vaultLabel, guardians.join(','), threshold, timelock],
         send,
+        maxDeposit: '5000000ugnot',
         caller: account.address,
       })
-      flash('CONFIRMED // Vault deployed on Onyx testnet.')
+      flash('BROADCASTED // Waiting for Onyx block confirmation...')
+      clearFormsForLive()
+      await sleep(2500)
       await refreshVaults(account.address)
-      setTab('vaults')
+      switchTab('vaults')
     } catch (err) {
       fail(err.message)
     }
@@ -277,17 +371,19 @@ export default function App() {
       return flash(`DEPOSIT RECORDED // +${formatGnot(ugnotAmt)} GNOT → VAULT #${vaultId}`)
     }
 
-    flash(`BROADCASTING // Depositing ${formatGnot(ugnotAmt)} GNOT...`)
+    flash(`SIGNING // Depositing ${formatGnot(ugnotAmt)} GNOT...`)
     try {
       await callRealm({
         realmPath,
         func: 'Deposit',
         args: [vaultId],
         send: `${ugnotAmt}ugnot`,
+        maxDeposit: '2000000ugnot',
         caller: account.address,
       })
       setOpenPanel(null)
-      flash('CONFIRMED // Deposit credited on-chain.')
+      flash('CONFIRMED // Syncing updated balance...')
+      await sleep(2500)
       await refreshVaults()
     } catch (err) {
       fail(err.message)
@@ -298,11 +394,14 @@ export default function App() {
     const ugnotAmt = Math.round(Number(amountInput || 0) * 1_000_000)
     const to = (withdrawTo || activeAddress).trim()
     if (ugnotAmt <= 0) return fail('Enter a positive GNOT amount.')
+    if (!isValidGnoAddress(to)) return fail('Recipient must be a valid g1... address.')
 
     if (isDemoMode) {
       const target = vaults.find((v) => v.id === vaultId)
       if (!target) return fail('Vault not found.')
-      if (target.owner !== activeAddress) return fail('ACCESS DENIED // Only current owner can withdraw.')
+      if (target.owner !== activeAddress) {
+        return fail('ACCESS DENIED // Only current owner can withdraw.')
+      }
       if (ugnotAmt > target.balance) return fail('INSUFFICIENT BALANCE // Exceeds vault funds.')
       setDemoState((prev) => ({
         ...prev,
@@ -314,16 +413,18 @@ export default function App() {
       return flash(`WITHDRAWAL EXECUTED // -${formatGnot(ugnotAmt)} GNOT → ${actorMeta(to).label}`)
     }
 
-    flash(`BROADCASTING // Withdrawing ${formatGnot(ugnotAmt)} GNOT...`)
+    flash(`SIGNING // Withdrawing ${formatGnot(ugnotAmt)} GNOT...`)
     try {
       await callRealm({
         realmPath,
         func: 'Withdraw',
         args: [vaultId, to, ugnotAmt],
+        maxDeposit: '2000000ugnot',
         caller: account.address,
       })
       setOpenPanel(null)
-      flash('CONFIRMED // Withdrawal settled on-chain.')
+      flash('CONFIRMED // Syncing updated balance...')
+      await sleep(2500)
       await refreshVaults()
     } catch (err) {
       fail(err.message)
@@ -332,12 +433,14 @@ export default function App() {
 
   async function handleAddGuardian(vaultId) {
     const g = newGuardianAddr.trim()
-    if (!g) return fail('Enter a valid g1... guardian address.')
+    if (!isValidGnoAddress(g)) return fail('Enter a valid 40-char g1... guardian address.')
 
     if (isDemoMode) {
       const target = vaults.find((v) => v.id === vaultId)
       if (target.owner !== activeAddress) return fail('ACCESS DENIED // Owner signature required.')
-      if (target.activeProposal) return fail('LOCKED // Cannot mutate guardians during active recovery.')
+      if (target.activeProposal) {
+        return fail('LOCKED // Cannot mutate guardians during active recovery.')
+      }
       if (target.guardians.includes(g) || g === target.owner) {
         return fail('DUPLICATE // Address already registered on this vault.')
       }
@@ -359,7 +462,9 @@ export default function App() {
     if (isDemoMode) {
       const target = vaults.find((v) => v.id === vaultId)
       if (target.owner !== activeAddress) return fail('ACCESS DENIED // Owner signature required.')
-      if (target.activeProposal) return fail('LOCKED // Cannot mutate guardians during active recovery.')
+      if (target.activeProposal) {
+        return fail('LOCKED // Cannot mutate guardians during active recovery.')
+      }
       if (target.guardians.length - 1 < target.threshold) {
         return fail('POLICY VIOLATION // Remaining guardians cannot drop below threshold M.')
       }
@@ -379,10 +484,17 @@ export default function App() {
 
   async function runLiveAction(func, args) {
     if (!account) return fail('Connect Adena Wallet first.')
-    flash(`BROADCASTING // Calling ${func}...`)
+    flash(`SIGNING // Confirm ${func} in Adena Wallet...`)
     try {
-      await callRealm({ realmPath, func, args, caller: account.address })
-      flash(`CONFIRMED // ${func} finalized on Onyx.`)
+      await callRealm({
+        realmPath,
+        func,
+        args,
+        maxDeposit: '3000000ugnot',
+        caller: account.address,
+      })
+      flash(`CONFIRMED // ${func} broadcast! Syncing Onyx state...`)
+      await sleep(2500)
       await refreshVaults(account.address)
     } catch (err) {
       fail(err.message)
@@ -391,8 +503,15 @@ export default function App() {
 
   async function handleRecoveryAction(func, vaultId, newOwnerArg) {
     const id = Number(vaultId)
+    if (!Number.isInteger(id) || id < 1) {
+      return fail('Enter a valid Vault ID (e.g. 1).')
+    }
+    if (func === 'InitiateRecovery' && !isValidGnoAddress(newOwnerArg)) {
+      return fail('Enter a valid 40-char g1... address for the New Owner.')
+    }
+
     if (!isDemoMode) {
-      const args = func === 'InitiateRecovery' ? [id, newOwnerArg] : [id]
+      const args = func === 'InitiateRecovery' ? [id, newOwnerArg.trim()] : [id]
       return runLiveAction(func, args)
     }
 
@@ -404,12 +523,12 @@ export default function App() {
         return fail('GUARDIAN REQUIRED // Switch simulator role to a guardian of this vault.')
       }
       if (v.activeProposal) return fail('CONFLICT // Recovery proposal already active.')
-      if (!newOwnerArg || newOwnerArg === v.owner) {
+      if (newOwnerArg.trim() === v.owner) {
         return fail('INVALID TARGET // Proposed owner must differ from current owner.')
       }
       const quorumMet = 1 >= v.threshold
       const proposal = {
-        proposedOwner: newOwnerArg,
+        proposedOwner: newOwnerArg.trim(),
         initiatedBy: activeAddress,
         initiatedAt: demoState.height,
         quorumMetAt: quorumMet ? demoState.height : 0,
@@ -422,7 +541,7 @@ export default function App() {
           item.id === id ? { ...item, activeProposal: proposal } : item
         ),
       }))
-      setTab('vaults')
+      switchTab('vaults')
       return flash(`RECOVERY INITIATED // VAULT #${id} proposed → ${actorMeta(newOwnerArg).label}`)
     }
 
@@ -493,7 +612,9 @@ export default function App() {
             : item
         ),
       }))
-      return flash(`KEY TRANSFERRED // VAULT #${id} ownership now belongs to ${actorMeta(nextOwner).label}.`)
+      return flash(
+        `KEY TRANSFERRED // VAULT #${id} ownership now belongs to ${actorMeta(nextOwner).label}.`
+      )
     }
   }
 
@@ -512,671 +633,825 @@ export default function App() {
       </div>
 
       <div className="shell">
-      {/* LEFT TACTICAL SIDEBAR */}
-      <aside className="rail">
-        <div className="rail-top">
-          <div className="brand-lockup">
-            <img
-              src="/kithlock-mark.png"
-              alt="KithLock Shield Emblem"
-              className="brand-mark-img"
-            />
-            <div className="brand-text-col">
+        {/* LEFT TACTICAL SIDEBAR */}
+        <aside className="rail">
+          <div className="rail-top">
+            <div className="brand-lockup">
               <img
-                src="/kithlock-wordmark.png"
-                alt="KithLock"
-                className="brand-wordmark-img"
+                src="/kithlock-mark.png"
+                alt="KithLock Shield Emblem"
+                className="brand-mark-img"
               />
-              <div className="brand-sub">GUARDIAN RECOVERY OS</div>
+              <div className="brand-text-col">
+                <img
+                  src="/kithlock-wordmark.png"
+                  alt="KithLock"
+                  className="brand-wordmark-img"
+                />
+                <div className="brand-sub">GUARDIAN RECOVERY OS</div>
+              </div>
             </div>
-          </div>
 
-          <div className="telemetry-box">
-            <div className="tele-row">
-              <span>NETWORK</span>
-              <span className={isDemoMode ? 'txt-amber' : 'txt-lime'}>
-                {isDemoMode ? 'SIM // LOCAL' : 'ONYX-1'}
-              </span>
+            <div className="telemetry-box">
+              <div className="tele-row">
+                <span>NETWORK</span>
+                <span className={isDemoMode ? 'txt-amber' : 'txt-lime'}>
+                  {isDemoMode ? 'SIM // LOCAL' : 'ONYX-1'}
+                </span>
+              </div>
+              <div className="tele-row">
+                <span>BLOCK</span>
+                <span className="txt-cyan">{stats.height > 0 ? `#${stats.height}` : 'LIVE'}</span>
+              </div>
+              <div className="tele-row">
+                <span>ALERT</span>
+                <span className={stats.activeRecoveries > 0 ? 'txt-amber' : 'txt-lime'}>
+                  {stats.activeRecoveries > 0 ? `${stats.activeRecoveries} ACTIVE` : 'NOMINAL'}
+                </span>
+              </div>
             </div>
-            <div className="tele-row">
-              <span>BLOCK</span>
-              <span className="txt-cyan">#{stats.height}</span>
-            </div>
-            <div className="tele-row">
-              <span>ALERT</span>
-              <span className={stats.activeRecoveries > 0 ? 'txt-amber' : 'txt-lime'}>
-                {stats.activeRecoveries > 0 ? `${stats.activeRecoveries} ACTIVE` : 'NOMINAL'}
-              </span>
-            </div>
-          </div>
 
-          <nav className="rail-nav" aria-label="Main navigation">
-            <button
-              type="button"
-              className={`nav-item ${tab === 'vaults' ? 'active' : ''}`}
-              onClick={() => switchTab('vaults')}
-            >
-              <span className="nav-idx">01</span>
-              <span className="nav-label">VAULTS</span>
-              <span className="nav-count">{vaults.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${tab === 'create' ? 'active' : ''}`}
-              onClick={() => switchTab('create')}
-            >
-              <span className="nav-idx">02</span>
-              <span className="nav-label">DEPLOY VAULT</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${tab === 'guardian' ? 'active' : ''}`}
-              onClick={() => switchTab('guardian')}
-            >
-              <span className="nav-idx">03</span>
-              <span className="nav-label">GUARDIAN OPS</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${tab === 'howto' ? 'active' : ''}`}
-              onClick={() => switchTab('howto')}
-            >
-              <span className="nav-idx">04</span>
-              <span className="nav-label">HOW TO USE</span>
-            </button>
-          </nav>
-        </div>
-
-        <div className="rail-bottom">
-          <div className="identity-card">
-            <div className="id-head">
-              <span className={`pulse-dot ${isDemoMode ? 'amber' : 'lime'}`} />
-              <span>{isDemoMode ? 'SIMULATED KEY' : 'ADENA WALLET'}</span>
-            </div>
-            <div className="id-addr">{shortAddr(activeAddress) || 'DISCONNECTED'}</div>
-            <div className="id-actions">
-              {isDemoMode ? (
-                <button className="cyber-btn primary full" onClick={handleConnect}>
-                  {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
-                </button>
-              ) : (
-                <>
-                  <button className="cyber-btn ghost full" onClick={() => refreshVaults()}>
-                    SYNC ONYX RPC
-                  </button>
-                  <button className="cyber-btn subtle full" onClick={() => setIsDemoMode(true)}>
-                    SWITCH TO DEMO
-                  </button>
-                </>
-              )}
+            <nav className="rail-nav" aria-label="Main navigation">
               <button
-                className="cyber-btn subtle full"
-                onClick={() => setShowSettings((s) => !s)}
+                type="button"
+                className={`nav-item ${tab === 'vaults' ? 'active' : ''}`}
+                onClick={() => switchTab('vaults')}
               >
-                {showSettings ? 'CLOSE RPC CONFIG' : 'RPC / REALM CONFIG'}
+                <span className="nav-idx">01</span>
+                <span className="nav-label">VAULTS</span>
+                <span className="nav-count">{vaults.length}</span>
               </button>
-            </div>
+              <button
+                type="button"
+                className={`nav-item ${tab === 'create' ? 'active' : ''}`}
+                onClick={() => switchTab('create')}
+              >
+                <span className="nav-idx">02</span>
+                <span className="nav-label">DEPLOY VAULT</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-item ${tab === 'guardian' ? 'active' : ''}`}
+                onClick={() => switchTab('guardian')}
+              >
+                <span className="nav-idx">03</span>
+                <span className="nav-label">GUARDIAN OPS</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-item ${tab === 'howto' ? 'active' : ''}`}
+                onClick={() => switchTab('howto')}
+              >
+                <span className="nav-idx">04</span>
+                <span className="nav-label">HOW TO USE</span>
+              </button>
+            </nav>
           </div>
-        </div>
-      </aside>
 
-      {/* MAIN COMMAND VIEWPORT */}
-      <main className="viewport">
-        {/* TOP HEADER & METRICS */}
-        <header className="hero-strip">
-          <div>
-            <div className="eyebrow">
-              PROTOCOL // GNO.LAND M-OF-N CUSTODY
-            </div>
-            <h1 className="hero-title">
-              {tab === 'vaults' && 'Smart Vault Command'}
-              {tab === 'create' && 'Deploy Protected Vault'}
-              {tab === 'guardian' && 'Guardian Recovery Ops'}
-              {tab === 'howto' && 'How KithLock Works'}
-            </h1>
-          </div>
-
-          <div className="hero-metrics">
-            <div className="metric-block">
-              <span className="metric-k">TOTAL PROTECTED</span>
-              <span className="metric-v">
-                {formatGnot(stats.totalBalance)} <small>GNOT</small>
-              </span>
-            </div>
-            <div className="metric-divider" />
-            <div className="metric-block">
-              <span className="metric-k">OWNED / GUARDED</span>
-              <span className="metric-v">
-                {stats.ownedCount} <small>/</small> {stats.guardedCount}
-              </span>
-            </div>
-          </div>
-        </header>
-
-        {/* COLLAPSIBLE RPC SETTINGS */}
-        {showSettings && (
-          <section className="cyber-panel settings-box">
-            <div className="panel-label">NETWORK CONFIGURATION // ONYX TESTNET</div>
-            <div className="grid-2">
-              <label className="field">
-                <span>RPC ENDPOINT</span>
-                <input value={rpcUrl} onChange={(e) => setRpcUrl(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>REALM PATH</span>
-                <input value={realmPath} onChange={(e) => setRealmPath(e.target.value)} />
-              </label>
-            </div>
-          </section>
-        )}
-
-        {/* INTERACTIVE SIMULATION RIBBON */}
-        {isDemoMode && (
-          <section className="sim-ribbon">
-            <div className="sim-header">
-              <div className="sim-title">
-                <span className="tag-amber">INTERACTIVE SANDBOX</span>
-                <span>Switch identities &amp; advance blocks to test recovery live</span>
+          <div className="rail-bottom">
+            <div className="identity-card">
+              <div className="id-head">
+                <span className={`pulse-dot ${isDemoMode ? 'amber' : 'lime'}`} />
+                <span>{isDemoMode ? 'SIMULATED KEY' : 'ADENA WALLET'}</span>
               </div>
-              <div className="sim-steppers">
-                <button className="cyber-btn sm ghost" onClick={() => advanceDemoBlocks(1)}>
-                  +1 BLK
-                </button>
-                <button className="cyber-btn sm cyan-outline" onClick={() => advanceDemoBlocks(5)}>
-                  +5 BLK
-                </button>
-                <button className="cyber-btn sm subtle" onClick={resetDemo}>
-                  RESET
-                </button>
-              </div>
-            </div>
-            <div className="actor-row">
-              {DEMO_ACTORS.map((actor) => (
+              <div className="id-addr">{shortAddr(activeAddress) || 'DISCONNECTED'}</div>
+              <div className="id-actions">
+                {isDemoMode ? (
+                  <button type="button" className="cyber-btn primary full" onClick={handleConnect}>
+                    {hasAdena() ? 'CONNECT ADENA' : 'LINK ADENA WALLET'}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="cyber-btn ghost full"
+                      onClick={() => refreshVaults()}
+                    >
+                      SYNC ONYX RPC
+                    </button>
+                    <button
+                      type="button"
+                      className="cyber-btn subtle full"
+                      onClick={() => setIsDemoMode(true)}
+                    >
+                      SWITCH TO DEMO
+                    </button>
+                  </>
+                )}
                 <button
-                  key={actor.id}
-                  className={`actor-chip ${demoActorId === actor.id ? 'active' : ''}`}
-                  onClick={() => setDemoActorId(actor.id)}
+                  type="button"
+                  className="cyber-btn subtle full"
+                  onClick={() => setShowSettings((s) => !s)}
                 >
-                  <span className="actor-code">{actor.code}</span>
-                  <span>{actor.name}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* SYSTEM LOG / ALERTS */}
-        {status && (
-          <div className="sys-toast info">
-            <span className="toast-prefix">&gt;_</span>
-            <span>{status}</span>
-          </div>
-        )}
-        {error && (
-          <div className="sys-toast error">
-            <span className="toast-prefix">ERR</span>
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* TAB 01: VAULTS */}
-        {tab === 'vaults' && (
-          <section className="stack">
-            {vaults.length === 0 ? (
-              <div className="cyber-panel empty-state">
-                <div className="panel-label">NO ACTIVE VAULTS</div>
-                <p>No vaults found for this key. Deploy your first protected vault to begin.</p>
-                <button className="cyber-btn primary" onClick={() => setTab('create')}>
-                  + DEPLOY VAULT
+                  {showSettings ? 'CLOSE RPC CONFIG' : 'RPC / REALM CONFIG'}
                 </button>
               </div>
-            ) : (
-              vaults.map((v) => {
-                const prop = v.activeProposal
-                const isOwner = v.owner === activeAddress
-                const isGuardian = v.guardians.includes(activeAddress)
-                const panelOpen = openPanel?.vaultId === v.id ? openPanel.type : null
+            </div>
+          </div>
+        </aside>
 
-                const stateTag = !prop
-                  ? { label: 'ARMED // SAFE', cls: 'tag-lime' }
-                  : prop.canExecute
-                  ? { label: 'UNLOCKED // EXECUTABLE', cls: 'tag-cyan' }
-                  : prop.quorumMetAt > 0
-                  ? { label: `TIMELOCK // ${prop.remainingBlocks} BLK LEFT`, cls: 'tag-amber' }
-                  : {
-                      label: `RECOVERY // ${prop.approvals.length}/${v.threshold} SIGNED`,
-                      cls: 'tag-amber',
-                    }
+        {/* MAIN COMMAND VIEWPORT */}
+        <main className="viewport">
+          {/* TOP HEADER & METRICS */}
+          <header className="hero-strip">
+            <div>
+              <div className="eyebrow">
+                {isDemoMode
+                  ? 'SANDBOX MODE // INTERACTIVE PREVIEW'
+                  : 'LIVE ONYX-1 // GNO.LAND M-OF-N CUSTODY'}
+              </div>
+              <h1 className="hero-title">
+                {tab === 'vaults' && 'Smart Vault Command'}
+                {tab === 'create' && 'Deploy Protected Vault'}
+                {tab === 'guardian' && 'Guardian Recovery Ops'}
+                {tab === 'howto' && 'How KithLock Works'}
+              </h1>
+            </div>
 
-                return (
-                  <article className={`cyber-panel vault-panel ${prop ? 'alert-border' : ''}`} key={v.id}>
-                    <div className="corner-tl" />
-                    <div className="corner-br" />
+            <div className="hero-metrics">
+              <div className="metric-block">
+                <span className="metric-k">TOTAL PROTECTED</span>
+                <span className="metric-v">
+                  {formatGnot(stats.totalBalance)} <small>GNOT</small>
+                </span>
+              </div>
+              <div className="metric-divider" />
+              <div className="metric-block">
+                <span className="metric-k">OWNED / GUARDED</span>
+                <span className="metric-v">
+                  {stats.ownedCount} <small>/</small> {stats.guardedCount}
+                </span>
+              </div>
+            </div>
+          </header>
 
-                    <div className="vault-top">
-                      <div>
-                        <div className="tag-row">
-                          <span className="mono-id">VAULT #{String(v.id).padStart(2, '0')}</span>
-                          <span className={stateTag.cls}>{stateTag.label}</span>
-                          {isOwner && <span className="tag-role">ROLE: OWNER</span>}
-                          {isGuardian && <span className="tag-role cyan">ROLE: GUARDIAN</span>}
+          {/* COLLAPSIBLE RPC SETTINGS */}
+          {showSettings && (
+            <section className="cyber-panel settings-box">
+              <div className="panel-label">NETWORK CONFIGURATION // ONYX TESTNET</div>
+              <div className="grid-2">
+                <label className="field">
+                  <span>RPC ENDPOINT</span>
+                  <input value={rpcUrl} onChange={(e) => setRpcUrl(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>REALM PATH</span>
+                  <input value={realmPath} onChange={(e) => setRealmPath(e.target.value)} />
+                </label>
+              </div>
+            </section>
+          )}
+
+          {/* INTERACTIVE SIMULATION RIBBON */}
+          {isDemoMode && (
+            <section className="sim-ribbon">
+              <div className="sim-header">
+                <div className="sim-title">
+                  <span className="tag-amber">INTERACTIVE SANDBOX</span>
+                  <span>Switch identities &amp; advance blocks to test recovery live</span>
+                </div>
+                <div className="sim-steppers">
+                  <button
+                    type="button"
+                    className="cyber-btn sm ghost"
+                    onClick={() => advanceDemoBlocks(1)}
+                  >
+                    +1 BLK
+                  </button>
+                  <button
+                    type="button"
+                    className="cyber-btn sm cyan-outline"
+                    onClick={() => advanceDemoBlocks(5)}
+                  >
+                    +5 BLK
+                  </button>
+                  <button type="button" className="cyber-btn sm subtle" onClick={resetDemo}>
+                    RESET
+                  </button>
+                </div>
+              </div>
+              <div className="actor-row">
+                {DEMO_ACTORS.map((actor) => (
+                  <button
+                    type="button"
+                    key={actor.id}
+                    className={`actor-chip ${demoActorId === actor.id ? 'active' : ''}`}
+                    onClick={() => setDemoActorId(actor.id)}
+                  >
+                    <span className="actor-code">{actor.code}</span>
+                    <span>{actor.name}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* LIVE ONYX VAULT LOOKUP BAR */}
+          {!isDemoMode && tab === 'vaults' && (
+            <form className="cyber-panel lookup-bar" onSubmit={handleLookupVault}>
+              <div className="lookup-text">
+                <span className="tag-lime">LIVE ONYX-1</span>
+                <span>Inspect any public vault on Onyx by ID (e.g. Vault #1)</span>
+              </div>
+              <div className="lookup-controls">
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Vault ID (e.g. 1)"
+                  value={lookupId}
+                  onChange={(e) => setLookupId(e.target.value)}
+                />
+                <button type="submit" className="cyber-btn sm cyan-outline">
+                  LOOKUP VAULT
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* SYSTEM LOG / ALERTS */}
+          {status && (
+            <div className="sys-toast info">
+              <span className="toast-prefix">&gt;_</span>
+              <span>{status}</span>
+            </div>
+          )}
+          {error && (
+            <div className="sys-toast error">
+              <span className="toast-prefix">ERR</span>
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* TAB 01: VAULTS */}
+          {tab === 'vaults' && (
+            <section className="stack">
+              {vaults.length === 0 ? (
+                <div className="cyber-panel empty-state">
+                  <div className="panel-label">NO VAULTS FOR {shortAddr(activeAddress)}</div>
+                  <p className="lead" style={{ margin: '0 auto 18px' }}>
+                    You haven&apos;t created a KithLock vault with this wallet yet (and aren&apos;t
+                    listed as a guardian on any vault yet). Create your first vault with your own
+                    backup wallets or trusted friends!
+                  </p>
+                  <button
+                    type="button"
+                    className="cyber-btn primary"
+                    onClick={() => switchTab('create')}
+                  >
+                    + DEPLOY YOUR FIRST VAULT
+                  </button>
+                </div>
+              ) : (
+                vaults.map((v) => {
+                  const prop = v.activeProposal
+                  const isOwner = v.owner === activeAddress
+                  const isGuardian = v.guardians.includes(activeAddress)
+                  const panelOpen = openPanel?.vaultId === v.id ? openPanel.type : null
+
+                  const stateTag = !prop
+                    ? { label: 'ARMED // SAFE', cls: 'tag-lime' }
+                    : prop.canExecute
+                    ? { label: 'UNLOCKED // EXECUTABLE', cls: 'tag-cyan' }
+                    : prop.quorumMetAt > 0
+                    ? { label: `TIMELOCK // ${prop.remainingBlocks} BLK LEFT`, cls: 'tag-amber' }
+                    : {
+                        label: `RECOVERY // ${prop.approvals.length}/${v.threshold} SIGNED`,
+                        cls: 'tag-amber',
+                      }
+
+                  return (
+                    <article
+                      className={`cyber-panel vault-panel ${prop ? 'alert-border' : ''}`}
+                      key={v.id}
+                    >
+                      <div className="corner-tl" />
+                      <div className="corner-br" />
+
+                      <div className="vault-top">
+                        <div>
+                          <div className="tag-row">
+                            <span className="mono-id">VAULT #{String(v.id).padStart(2, '0')}</span>
+                            <span className={stateTag.cls}>{stateTag.label}</span>
+                            {isOwner && <span className="tag-role">ROLE: OWNER</span>}
+                            {isGuardian && <span className="tag-role cyan">ROLE: GUARDIAN</span>}
+                          </div>
+                          <h2 className="vault-title">{v.label}</h2>
                         </div>
-                        <h2 className="vault-title">{v.label}</h2>
-                      </div>
 
-                      <div className="vault-bal">
-                        <span className="bal-k">LOCKED BALANCE</span>
-                        <div className="bal-v">
-                          {formatGnot(v.balance)} <span>GNOT</span>
+                        <div className="vault-bal">
+                          <span className="bal-k">LOCKED BALANCE</span>
+                          <div className="bal-v">
+                            {formatGnot(v.balance)} <span>GNOT</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="spec-grid">
-                      <div className="spec-item">
-                        <span>CURRENT OWNER</span>
-                        <strong>{actorMeta(v.owner).label}</strong>
+                      <div className="spec-grid">
+                        <div className="spec-item">
+                          <span>CURRENT OWNER</span>
+                          <strong>{actorMeta(v.owner).label}</strong>
+                        </div>
+                        <div className="spec-item">
+                          <span>QUORUM POLICY</span>
+                          <strong>
+                            {v.threshold} OF {v.guardians.length} SIGNERS
+                          </strong>
+                        </div>
+                        <div className="spec-item">
+                          <span>TIMELOCK WINDOW</span>
+                          <strong>{v.timelockBlocks} BLOCKS</strong>
+                        </div>
+                        <div className="spec-item">
+                          <span>RECOVERIES</span>
+                          <strong>{v.recoveryCount} COMPLETED</strong>
+                        </div>
                       </div>
-                      <div className="spec-item">
-                        <span>QUORUM POLICY</span>
-                        <strong>
-                          {v.threshold} OF {v.guardians.length} SIGNERS
-                        </strong>
-                      </div>
-                      <div className="spec-item">
-                        <span>TIMELOCK WINDOW</span>
-                        <strong>{v.timelockBlocks} BLOCKS</strong>
-                      </div>
-                      <div className="spec-item">
-                        <span>RECOVERIES</span>
-                        <strong>{v.recoveryCount} COMPLETED</strong>
-                      </div>
-                    </div>
 
-                    {/* QUICK OPERATIONS */}
-                    <div className="ops-bar">
-                      <button
-                        className={`cyber-btn sm ${panelOpen === 'deposit' ? 'primary' : 'ghost'}`}
-                        onClick={() =>
-                          setOpenPanel(panelOpen === 'deposit' ? null : { vaultId: v.id, type: 'deposit' })
-                        }
-                      >
-                        + DEPOSIT
-                      </button>
-                      <button
-                        className={`cyber-btn sm ${panelOpen === 'withdraw' ? 'primary' : 'ghost'}`}
-                        disabled={!isOwner}
-                        onClick={() => {
-                          setWithdrawTo(activeAddress)
-                          setOpenPanel(panelOpen === 'withdraw' ? null : { vaultId: v.id, type: 'withdraw' })
-                        }}
-                      >
-                        ↑ WITHDRAW
-                      </button>
-                      <button
-                        className={`cyber-btn sm ${panelOpen === 'guardians' ? 'primary' : 'ghost'}`}
-                        disabled={!isOwner || Boolean(prop)}
-                        onClick={() =>
-                          setOpenPanel(panelOpen === 'guardians' ? null : { vaultId: v.id, type: 'guardians' })
-                        }
-                      >
-                        EDIT GUARDIANS
-                      </button>
-                    </div>
-
-                    {panelOpen === 'deposit' && (
-                      <div className="sub-drawer">
-                        <label className="field">
-                          <span>AMOUNT (GNOT)</span>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.000001"
-                            value={amountInput}
-                            onChange={(e) => setAmountInput(e.target.value)}
-                          />
-                        </label>
-                        <button className="cyber-btn sm primary" onClick={() => handleDeposit(v.id)}>
-                          CONFIRM DEPOSIT
+                      {/* QUICK OPERATIONS */}
+                      <div className="ops-bar">
+                        <button
+                          type="button"
+                          className={`cyber-btn sm ${panelOpen === 'deposit' ? 'primary' : 'ghost'}`}
+                          onClick={() =>
+                            setOpenPanel(
+                              panelOpen === 'deposit' ? null : { vaultId: v.id, type: 'deposit' }
+                            )
+                          }
+                        >
+                          + DEPOSIT
+                        </button>
+                        <button
+                          type="button"
+                          className={`cyber-btn sm ${panelOpen === 'withdraw' ? 'primary' : 'ghost'}`}
+                          disabled={!isOwner}
+                          onClick={() => {
+                            setWithdrawTo(activeAddress)
+                            setOpenPanel(
+                              panelOpen === 'withdraw' ? null : { vaultId: v.id, type: 'withdraw' }
+                            )
+                          }}
+                        >
+                          ↑ WITHDRAW
+                        </button>
+                        <button
+                          type="button"
+                          className={`cyber-btn sm ${panelOpen === 'guardians' ? 'primary' : 'ghost'}`}
+                          disabled={!isOwner || Boolean(prop)}
+                          onClick={() =>
+                            setOpenPanel(
+                              panelOpen === 'guardians'
+                                ? null
+                                : { vaultId: v.id, type: 'guardians' }
+                            )
+                          }
+                        >
+                          EDIT GUARDIANS
                         </button>
                       </div>
-                    )}
 
-                    {panelOpen === 'withdraw' && (
-                      <div className="sub-drawer">
-                        <label className="field">
-                          <span>RECIPIENT ADDRESS</span>
-                          <input value={withdrawTo} onChange={(e) => setWithdrawTo(e.target.value)} />
-                        </label>
-                        <label className="field">
-                          <span>AMOUNT (GNOT)</span>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.000001"
-                            value={amountInput}
-                            onChange={(e) => setAmountInput(e.target.value)}
-                          />
-                        </label>
-                        <button className="cyber-btn sm primary" onClick={() => handleWithdraw(v.id)}>
-                          EXECUTE WITHDRAW
-                        </button>
+                      {panelOpen === 'deposit' && (
+                        <div className="sub-drawer">
+                          <label className="field">
+                            <span>AMOUNT (GNOT)</span>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0.000001"
+                              value={amountInput}
+                              onChange={(e) => setAmountInput(e.target.value)}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="cyber-btn sm primary"
+                            onClick={() => handleDeposit(v.id)}
+                          >
+                            CONFIRM DEPOSIT
+                          </button>
+                        </div>
+                      )}
+
+                      {panelOpen === 'withdraw' && (
+                        <div className="sub-drawer">
+                          <label className="field">
+                            <span>RECIPIENT ADDRESS</span>
+                            <input
+                              value={withdrawTo}
+                              onChange={(e) => setWithdrawTo(e.target.value)}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>AMOUNT (GNOT)</span>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0.000001"
+                              value={amountInput}
+                              onChange={(e) => setAmountInput(e.target.value)}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="cyber-btn sm primary"
+                            onClick={() => handleWithdraw(v.id)}
+                          >
+                            EXECUTE WITHDRAW
+                          </button>
+                        </div>
+                      )}
+
+                      {panelOpen === 'guardians' && (
+                        <div className="sub-drawer">
+                          <label className="field">
+                            <span>NEW GUARDIAN ADDRESS (g1...)</span>
+                            <input
+                              placeholder="g1..."
+                              value={newGuardianAddr}
+                              onChange={(e) => setNewGuardianAddr(e.target.value)}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="cyber-btn sm primary"
+                            onClick={() => handleAddGuardian(v.id)}
+                          >
+                            ENROLL GUARDIAN
+                          </button>
+                        </div>
+                      )}
+
+                      {/* GUARDIAN SECURITY NODES */}
+                      <div className="nodes-wrap">
+                        <div className="section-micro">GUARDIAN MATRIX</div>
+                        <div className="nodes-grid">
+                          {v.guardians.map((g, idx) => {
+                            const signed = prop?.approvals.includes(g)
+                            const meta = actorMeta(g)
+                            return (
+                              <div key={g} className={`node-card ${signed ? 'signed' : ''}`}>
+                                <div className="node-top">
+                                  <span className="node-idx">NODE 0{idx + 1}</span>
+                                  <span className={`node-state ${signed ? 'signed' : ''}`}>
+                                    {signed ? 'SIGNED' : 'STANDBY'}
+                                  </span>
+                                </div>
+                                <div className="node-name">{meta.label}</div>
+                                <div className="node-addr">{shortAddr(g)}</div>
+                                {panelOpen === 'guardians' && (
+                                  <button
+                                    type="button"
+                                    className="node-revoke"
+                                    onClick={() => handleRemoveGuardian(v.id, g)}
+                                  >
+                                    REVOKE
+                                  </button>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
                       </div>
-                    )}
 
-                    {panelOpen === 'guardians' && (
-                      <div className="sub-drawer">
-                        <label className="field">
-                          <span>NEW GUARDIAN ADDRESS (g1...)</span>
-                          <input
-                            placeholder="g1..."
-                            value={newGuardianAddr}
-                            onChange={(e) => setNewGuardianAddr(e.target.value)}
-                          />
-                        </label>
-                        <button className="cyber-btn sm primary" onClick={() => handleAddGuardian(v.id)}>
-                          ENROLL GUARDIAN
-                        </button>
-                      </div>
-                    )}
-
-                    {/* GUARDIAN SECURITY NODES */}
-                    <div className="nodes-wrap">
-                      <div className="section-micro">GUARDIAN MATRIX</div>
-                      <div className="nodes-grid">
-                        {v.guardians.map((g, idx) => {
-                          const signed = prop?.approvals.includes(g)
-                          const meta = actorMeta(g)
-                          return (
-                            <div key={g} className={`node-card ${signed ? 'signed' : ''}`}>
-                              <div className="node-top">
-                                <span className="node-idx">NODE 0{idx + 1}</span>
-                                <span className={`node-state ${signed ? 'signed' : ''}`}>
-                                  {signed ? 'SIGNED' : 'STANDBY'}
+                      {/* ACTIVE RECOVERY CONSOLE */}
+                      {prop && (
+                        <div className="recovery-console">
+                          <div className="rec-head">
+                            <div>
+                              <div className="rec-title">RECOVERY SEQUENCE ACTIVE</div>
+                              <div className="rec-target">
+                                TARGET OWNER &rarr; <code>{actorMeta(prop.proposedOwner).label}</code>{' '}
+                                <span className="muted-mono">
+                                  ({shortAddr(prop.proposedOwner)})
                                 </span>
                               </div>
-                              <div className="node-name">{meta.label}</div>
-                              <div className="node-addr">{shortAddr(g)}</div>
-                              {panelOpen === 'guardians' && (
-                                <button
-                                  className="node-revoke"
-                                  onClick={() => handleRemoveGuardian(v.id, g)}
-                                >
-                                  REVOKE
-                                </button>
-                              )}
                             </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-
-                    {/* ACTIVE RECOVERY CONSOLE */}
-                    {prop && (
-                      <div className="recovery-console">
-                        <div className="rec-head">
-                          <div>
-                            <div className="rec-title">RECOVERY SEQUENCE ACTIVE</div>
-                            <div className="rec-target">
-                              TARGET OWNER &rarr; <code>{actorMeta(prop.proposedOwner).label}</code>{' '}
-                              <span className="muted-mono">({shortAddr(prop.proposedOwner)})</span>
+                            <div className="rec-quorum">
+                              <span>QUORUM</span>
+                              <strong>
+                                {prop.approvals.length}/{v.threshold}
+                              </strong>
                             </div>
                           </div>
-                          <div className="rec-quorum">
-                            <span>QUORUM</span>
-                            <strong>
-                              {prop.approvals.length}/{v.threshold}
-                            </strong>
+
+                          {prop.quorumMetAt > 0 && (
+                            <div className="timelock-box">
+                              <div className="tl-meta">
+                                <span>SECURITY TIMELOCK</span>
+                                <span className={prop.canExecute ? 'txt-cyan' : 'txt-amber'}>
+                                  {prop.canExecute
+                                    ? 'WINDOW ELAPSED // READY FOR EXECUTION'
+                                    : `${prop.remainingBlocks} BLOCK(S) REMAINING // OWNER VETO ENABLED`}
+                                </span>
+                              </div>
+                              <SegmentedTimelock
+                                total={v.timelockBlocks}
+                                remaining={prop.remainingBlocks}
+                                ready={prop.canExecute}
+                              />
+                            </div>
+                          )}
+
+                          <div className="rec-actions">
+                            <button
+                              type="button"
+                              className="cyber-btn sm ghost"
+                              onClick={() => handleRecoveryAction('ApproveRecovery', v.id)}
+                            >
+                              APPROVE (GUARDIAN)
+                            </button>
+                            <button
+                              type="button"
+                              className="cyber-btn sm danger"
+                              onClick={() => handleRecoveryAction('CancelRecovery', v.id)}
+                            >
+                              ABORT / VETO (OWNER)
+                            </button>
+                            <button
+                              type="button"
+                              className="cyber-btn sm primary"
+                              onClick={() => handleRecoveryAction('ExecuteRecovery', v.id)}
+                            >
+                              FINALIZE TRANSFER
+                            </button>
                           </div>
                         </div>
+                      )}
+                    </article>
+                  )
+                })
+              )}
+            </section>
+          )}
 
-                        {prop.quorumMetAt > 0 && (
-                          <div className="timelock-box">
-                            <div className="tl-meta">
-                              <span>SECURITY TIMELOCK</span>
-                              <span className={prop.canExecute ? 'txt-cyan' : 'txt-amber'}>
-                                {prop.canExecute
-                                  ? 'WINDOW ELAPSED // READY FOR EXECUTION'
-                                  : `${prop.remainingBlocks} BLOCK(S) REMAINING // OWNER VETO ENABLED`}
-                              </span>
-                            </div>
-                            <SegmentedTimelock
-                              total={v.timelockBlocks}
-                              remaining={prop.remainingBlocks}
-                              ready={prop.canExecute}
-                            />
-                          </div>
-                        )}
+          {/* TAB 02: CREATE VAULT */}
+          {tab === 'create' && (
+            <form className="cyber-panel form-panel" onSubmit={handleCreateVault}>
+              <div className="panel-head-row">
+                <div className="panel-label" style={{ marginBottom: 0 }}>
+                  NEW CUSTODY CONTRACT // M-OF-N POLICY
+                </div>
+                {isDemoMode && (
+                  <button
+                    type="button"
+                    className="cyber-btn sm cyan-outline"
+                    onClick={fillDemoGuardians}
+                  >
+                    FILL SANDBOX DEMO ADDRESSES
+                  </button>
+                )}
+              </div>
 
-                        <div className="rec-actions">
-                          <button
-                            className="cyber-btn sm ghost"
-                            onClick={() => handleRecoveryAction('ApproveRecovery', v.id)}
-                          >
-                            APPROVE (GUARDIAN)
-                          </button>
-                          <button
-                            className="cyber-btn sm danger"
-                            onClick={() => handleRecoveryAction('CancelRecovery', v.id)}
-                          >
-                            ABORT / VETO (OWNER)
-                          </button>
-                          <button
-                            className="cyber-btn sm primary"
-                            onClick={() => handleRecoveryAction('ExecuteRecovery', v.id)}
-                          >
-                            FINALIZE TRANSFER
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                )
-              })
-            )}
-          </section>
-        )}
-
-        {/* TAB 02: CREATE VAULT */}
-        {tab === 'create' && (
-          <form className="cyber-panel form-panel" onSubmit={handleCreateVault}>
-            <div className="panel-label">NEW CUSTODY CONTRACT // M-OF-N POLICY</div>
-            <p className="lead">
-              Register trusted guardians (friends, family, or secondary hardware devices). Guardians
-              cannot move your funds — they can only co-sign ownership recovery after a security
-              timelock.
-            </p>
-
-            <label className="field">
-              <span>VAULT DESIGNATION</span>
-              <input value={label} onChange={(e) => setLabel(e.target.value)} required />
-            </label>
-
-            <label className="field">
-              <span>GUARDIAN ADDRESSES (COMMA-SEPARATED g1...)</span>
-              <textarea
-                rows={3}
-                value={guardiansCSV}
-                onChange={(e) => setGuardiansCSV(e.target.value)}
-                required
-              />
-              <small className="field-hint">
-                Recommended: 3 guardians with threshold 2 (2-of-3) for resilience.
-              </small>
-            </label>
-
-            <div className="grid-3">
-              <label className="field">
-                <span>QUORUM THRESHOLD (M)</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={threshold}
-                  onChange={(e) => setThreshold(Number(e.target.value))}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>TIMELOCK DELAY (BLOCKS)</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={timelock}
-                  onChange={(e) => setTimelock(Number(e.target.value))}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>INITIAL DEPOSIT (GNOT)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  value={initialGnot}
-                  onChange={(e) => setInitialGnot(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div>
-              <button className="cyber-btn primary" type="submit">
-                {isDemoMode ? 'DEPLOY IN SIMULATOR' : 'DEPLOY ON ONYX TESTNET'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* TAB 03: GUARDIAN OPS */}
-        {tab === 'guardian' && (
-          <section className="cyber-panel form-panel">
-            <div className="panel-label">GUARDIAN RECOVERY CONSOLE</div>
-            <p className="lead">
-              Assisting a vault owner who lost their private key? Enter the Vault ID and their new
-              Gno address below to initiate, co-sign, or execute ownership recovery.
-            </p>
-
-            <div className="grid-2">
-              <label className="field">
-                <span>TARGET VAULT ID</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={recVaultId}
-                  onChange={(e) => setRecVaultId(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>NEW OWNER ADDRESS (g1...)</span>
-                <input
-                  value={recNewOwner}
-                  onChange={(e) => setRecNewOwner(e.target.value)}
-                  placeholder="g1..."
-                />
-              </label>
-            </div>
-
-            <div className="rec-actions">
-              <button
-                className="cyber-btn primary"
-                onClick={() => handleRecoveryAction('InitiateRecovery', recVaultId, recNewOwner)}
-              >
-                01 / INITIATE RECOVERY
-              </button>
-              <button
-                className="cyber-btn ghost"
-                onClick={() => handleRecoveryAction('ApproveRecovery', recVaultId)}
-              >
-                02 / CO-SIGN APPROVAL
-              </button>
-              <button
-                className="cyber-btn cyan-outline"
-                onClick={() => handleRecoveryAction('ExecuteRecovery', recVaultId)}
-              >
-                03 / EXECUTE TRANSFER
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* TAB 04: HOW TO USE */}
-        {tab === 'howto' && (
-          <section className="stack">
-            <div className="cyber-panel">
-              <div className="panel-label">FIELD MANUAL // ZERO-CONFUSION GUIDE</div>
-              <h2 className="vault-title">Forgot-Password Security for Gno.land</h2>
               <p className="lead">
-                Lose a seed phrase in standard crypto wallets and your GNOT is gone forever.
-                <strong> KithLock</strong> separates spending power from recovery power: only you
-                control your funds, while your trusted guardians can rotate your lost key through a
-                timelocked quorum.
+                Enter your own backup wallet addresses (Self-Recovery) or trusted friends/family
+                addresses (Social Recovery). Never paste addresses you don&apos;t know or control!
               </p>
-            </div>
 
-            <div className="phase-grid">
-              <div className="cyber-panel phase-card">
-                <div className="phase-num">PHASE 01</div>
-                <h3>Choose Social or Self-Custody Guardians</h3>
-                <p>
-                  Create a vault in <strong>02 / DEPLOY VAULT</strong> and assign any{' '}
-                  <code>g1...</code> addresses as Guardians — either <strong>trusted friends/family</strong>{' '}
-                  (Social Recovery), <strong>your own backup wallets</strong> on a phone/hardware
-                  device (Self-Recovery), or a hybrid of both.
-                </p>
-              </div>
-              <div className="cyber-panel phase-card">
-                <div className="phase-num">PHASE 02</div>
-                <h3>Zero Guardian Custody Risk</h3>
-                <p>
-                  Guardians can <strong>never</strong> withdraw your GNOT. Only the current vault
-                  owner can spend funds or update the guardian set.
-                </p>
-              </div>
-              <div className="cyber-panel phase-card">
-                <div className="phase-num">PHASE 03</div>
-                <h3>Key Lost? Quorum Recovery</h3>
-                <p>
-                  Generate a fresh wallet, then ask <strong>M guardians</strong> to initiate and
-                  approve the transfer in <strong>03 / GUARDIAN OPS</strong>.
-                </p>
-              </div>
-              <div className="cyber-panel phase-card">
-                <div className="phase-num">PHASE 04</div>
-                <h3>Timelock &amp; Owner Veto</h3>
-                <p>
-                  After quorum is reached, a mandatory <strong>block timelock</strong> ticks down.
-                  If guardians ever collude maliciously, click <strong>ABORT / VETO</strong> to kill
-                  the proposal instantly.
-                </p>
-              </div>
-            </div>
+              <label className="field">
+                <span>VAULT NAME</span>
+                <input
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="e.g. Personal Savings Vault"
+                  required
+                />
+              </label>
 
-            <div className="cyber-panel drill-panel">
-              <div className="panel-label">15-SECOND INTERACTIVE DRILL</div>
-              <ol className="drill-steps">
-                <li>
-                  Open <strong>01 / VAULTS</strong> — <strong>Vault #01</strong> already has{' '}
-                  <code>2/2</code> guardian signatures and <code>4 blocks</code> left in timelock.
-                </li>
-                <li>
-                  Click <code>+5 BLK</code> in the sandbox bar to watch the segmented timelock unlock.
-                </li>
-                <li>
-                  Select <code>NEW Alice #2</code> in the role bar and click{' '}
-                  <strong>FINALIZE TRANSFER</strong> — ownership rotates and <strong>WITHDRAW</strong>{' '}
-                  unlocks for the new wallet!
-                </li>
-                <li>
-                  Or hit <code>RESET</code>, stay on <code>OWN Alice</code>, and press{' '}
-                  <strong>ABORT / VETO</strong> to block the takeover.
-                </li>
-              </ol>
-              <button type="button" className="cyber-btn primary" onClick={() => switchTab('vaults')}>
-                LAUNCH INTERACTIVE VAULTS &rarr;
-              </button>
-            </div>
-          </section>
-        )}
-      </main>
+              <div className="field">
+                <div className="panel-head-row">
+                  <span>GUARDIAN ADDRESSES ({guardianInputs.length})</span>
+                  <button
+                    type="button"
+                    className="cyber-btn sm ghost"
+                    onClick={addGuardianRow}
+                  >
+                    + ADD GUARDIAN
+                  </button>
+                </div>
+
+                <div className="guardian-input-list">
+                  {guardianInputs.map((val, idx) => {
+                    const trimmed = val.trim()
+                    const isSelf = trimmed !== '' && trimmed === activeAddress
+                    const badFormat = trimmed !== '' && !isValidGnoAddress(trimmed)
+                    return (
+                      <div key={idx} className="guardian-input-row">
+                        <span className="g-row-idx">G-0{idx + 1}</span>
+                        <input
+                          value={val}
+                          onChange={(e) => updateGuardianInput(idx, e.target.value)}
+                          placeholder="Paste trusted g1... address (your backup wallet or friend)"
+                          className={isSelf || badFormat ? 'input-err' : ''}
+                          required
+                        />
+                        {guardianInputs.length > 1 && (
+                          <button
+                            type="button"
+                            className="cyber-btn sm danger"
+                            onClick={() => removeGuardianRow(idx)}
+                            title="Remove guardian"
+                          >
+                            &times;
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+                <small className="field-hint">
+                  Your connected Owner address (<code>{shortAddr(activeAddress)}</code>) cannot be
+                  used as a guardian. Use separate backup wallets or trusted people.
+                </small>
+              </div>
+
+              <div className="grid-3">
+                <label className="field">
+                  <span>QUORUM THRESHOLD (M)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max={Math.max(1, guardianInputs.length)}
+                    value={threshold}
+                    onChange={(e) => setThreshold(Number(e.target.value))}
+                    required
+                  />
+                  <small className="field-hint">
+                    Min approvals required (1 to {guardianInputs.length}).
+                  </small>
+                </label>
+                <label className="field">
+                  <span>TIMELOCK DELAY (BLOCKS)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={timelock}
+                    onChange={(e) => setTimelock(Number(e.target.value))}
+                    required
+                  />
+                  <small className="field-hint">Safety delay before transfer executes.</small>
+                </label>
+                <label className="field">
+                  <span>INITIAL DEPOSIT (GNOT)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={initialGnot}
+                    onChange={(e) => setInitialGnot(e.target.value)}
+                  />
+                  <small className="field-hint">Optional GNOT to lock inside vault.</small>
+                </label>
+              </div>
+
+              <div>
+                <button className="cyber-btn primary" type="submit">
+                  {isDemoMode ? 'DEPLOY IN SIMULATOR' : 'DEPLOY ON ONYX TESTNET'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* TAB 03: GUARDIAN OPS */}
+          {tab === 'guardian' && (
+            <section className="cyber-panel form-panel">
+              <div className="panel-label">GUARDIAN RECOVERY CONSOLE</div>
+              <p className="lead">
+                Assisting a vault owner (or using your own backup guardian wallet) to recover a lost
+                key? Enter the Vault ID and the brand-new Gno address below.
+              </p>
+
+              <div className="grid-2">
+                <label className="field">
+                  <span>TARGET VAULT ID</span>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="e.g. 1"
+                    value={recVaultId}
+                    onChange={(e) => setRecVaultId(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>NEW OWNER ADDRESS (g1...)</span>
+                  <input
+                    value={recNewOwner}
+                    onChange={(e) => setRecNewOwner(e.target.value)}
+                    placeholder="Paste the new wallet address g1..."
+                  />
+                </label>
+              </div>
+
+              <div className="rec-actions">
+                <button
+                  type="button"
+                  className="cyber-btn primary"
+                  onClick={() => handleRecoveryAction('InitiateRecovery', recVaultId, recNewOwner)}
+                >
+                  01 / INITIATE RECOVERY
+                </button>
+                <button
+                  type="button"
+                  className="cyber-btn ghost"
+                  onClick={() => handleRecoveryAction('ApproveRecovery', recVaultId)}
+                >
+                  02 / CO-SIGN APPROVAL
+                </button>
+                <button
+                  type="button"
+                  className="cyber-btn cyan-outline"
+                  onClick={() => handleRecoveryAction('ExecuteRecovery', recVaultId)}
+                >
+                  03 / EXECUTE TRANSFER
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* TAB 04: HOW TO USE */}
+          {tab === 'howto' && (
+            <section className="stack">
+              <div className="cyber-panel">
+                <div className="panel-label">FIELD MANUAL // ZERO-CONFUSION GUIDE</div>
+                <h2 className="vault-title">Forgot-Password Security for Gno.land</h2>
+                <p className="lead">
+                  Lose a seed phrase in standard crypto wallets and your GNOT is gone forever.
+                  <strong> KithLock</strong> separates spending power from recovery power: only you
+                  control your funds, while your trusted guardians can rotate your lost key through
+                  a timelocked quorum.
+                </p>
+              </div>
+
+              <div className="phase-grid">
+                <div className="cyber-panel phase-card">
+                  <div className="phase-num">PHASE 01</div>
+                  <h3>Choose Social or Self-Custody Guardians</h3>
+                  <p>
+                    Create a vault in <strong>02 / DEPLOY VAULT</strong> and assign any{' '}
+                    <code>g1...</code> addresses as Guardians — either{' '}
+                    <strong>trusted friends/family</strong> (Social Recovery),{' '}
+                    <strong>your own backup wallets</strong> on a phone/hardware device
+                    (Self-Recovery), or a hybrid of both.
+                  </p>
+                </div>
+                <div className="cyber-panel phase-card">
+                  <div className="phase-num">PHASE 02</div>
+                  <h3>Zero Guardian Custody Risk</h3>
+                  <p>
+                    Guardians can <strong>never</strong> withdraw your GNOT. Only the current vault
+                    owner can spend funds or update the guardian set.
+                  </p>
+                </div>
+                <div className="cyber-panel phase-card">
+                  <div className="phase-num">PHASE 03</div>
+                  <h3>Key Lost? Quorum Recovery</h3>
+                  <p>
+                    Generate a fresh wallet, then ask <strong>M guardians</strong> (or use your own
+                    backup guardian wallets) to initiate and approve the transfer in{' '}
+                    <strong>03 / GUARDIAN OPS</strong>.
+                  </p>
+                </div>
+                <div className="cyber-panel phase-card">
+                  <div className="phase-num">PHASE 04</div>
+                  <h3>Timelock &amp; Owner Veto</h3>
+                  <p>
+                    After quorum is reached, a mandatory <strong>block timelock</strong> ticks down.
+                    If guardians ever collude maliciously, click <strong>ABORT / VETO</strong> to
+                    kill the proposal instantly.
+                  </p>
+                </div>
+              </div>
+
+              <div className="cyber-panel drill-panel">
+                <div className="panel-label">15-SECOND INTERACTIVE DRILL</div>
+                <ol className="drill-steps">
+                  <li>
+                    Open <strong>01 / VAULTS</strong> — <strong>Vault #01</strong> already has{' '}
+                    <code>2/2</code> guardian signatures and <code>4 blocks</code> left in timelock.
+                  </li>
+                  <li>
+                    Click <code>+5 BLK</code> in the sandbox bar to watch the segmented timelock
+                    unlock.
+                  </li>
+                  <li>
+                    Select <code>NEW Alice #2</code> in the role bar and click{' '}
+                    <strong>FINALIZE TRANSFER</strong> — ownership rotates and{' '}
+                    <strong>WITHDRAW</strong> unlocks for the new wallet!
+                  </li>
+                  <li>
+                    Or hit <code>RESET</code>, stay on <code>OWN Alice</code>, and press{' '}
+                    <strong>ABORT / VETO</strong> to block the takeover.
+                  </li>
+                </ol>
+                <button
+                  type="button"
+                  className="cyber-btn primary"
+                  onClick={() => switchTab('vaults')}
+                >
+                  LAUNCH INTERACTIVE VAULTS &rarr;
+                </button>
+              </div>
+            </section>
+          )}
+        </main>
       </div>
     </>
   )

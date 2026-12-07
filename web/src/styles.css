@@ -484,6 +484,48 @@ body {
   box-shadow: 0 0 8px var(--crimson);
 }
 
+.toast-msg {
+  flex: 1;
+}
+
+.toast-tx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  text-decoration: none;
+  padding: 3px 8px;
+  border: 1px solid rgba(20, 241, 201, 0.45);
+  background: rgba(20, 241, 201, 0.1);
+}
+
+.toast-tx-link:hover {
+  background: rgba(20, 241, 201, 0.2);
+}
+
+.vault-explorer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  color: var(--cyan);
+  border: 1px solid rgba(20, 241, 201, 0.32);
+  background: rgba(20, 241, 201, 0.07);
+  text-decoration: none;
+}
+
+.vault-explorer-pill:hover {
+  background: rgba(20, 241, 201, 0.16);
+}
+
 /* ARCHITECTURAL CYBER PANELS */
 .stack {
   display: grid;
@@ -1195,6 +1237,136 @@ body {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* VAULT ACTIVITY HISTORY & EXPLORER PROOF */
+.activity-wrap {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.activity-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.activity-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+.activity-ext-link:hover {
+  text-decoration: underline;
+}
+
+.activity-list {
+  display: grid;
+  gap: 6px;
+}
+
+.activity-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: rgba(4, 16, 15, 0.72);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.act-left,
+.act-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.act-type {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+}
+
+.act-type.out {
+  color: var(--amber);
+  border-color: rgba(255, 159, 28, 0.42);
+  background: rgba(255, 159, 28, 0.1);
+}
+
+.act-type.in {
+  color: var(--lime);
+  border-color: rgba(184, 255, 59, 0.38);
+  background: rgba(184, 255, 59, 0.08);
+}
+
+.act-type.neutral {
+  color: var(--cyan);
+  border-color: rgba(20, 241, 201, 0.35);
+  background: rgba(20, 241, 201, 0.08);
+}
+
+.act-amount {
+  font-weight: 700;
+}
+
+.act-amount.out {
+  color: #ffd089;
+}
+
+.act-amount.in {
+  color: var(--lime);
+}
+
+.act-target {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.act-time {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.act-tx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+  text-decoration: none;
+  padding: 2px 7px;
+  border: 1px solid rgba(20, 241, 201, 0.4);
+  background: rgba(20, 241, 201, 0.08);
+}
+
+.act-tx-btn:hover {
+  background: rgba(20, 241, 201, 0.18);
+}
+
+.act-sim-tag {
+  font-size: 9.5px;
+  color: var(--muted);
+  padding: 2px 6px;
+  border: 1px solid var(--line);
 }
 
 /* FORMS & HOW TO USE */

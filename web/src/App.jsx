@@ -5,12 +5,57 @@ import {
   DEFAULT_RPC_URL,
   callRealm,
   connectAdena,
+  extractTxHash,
+  getGnoScanTxUrl,
+  getGnoWebVaultUrl,
   hasAdena,
   isValidGnoAddress,
   queryEval,
   reconnectAdenaSilent,
   subscribeAdenaEvents,
 } from './adena.js'
+
+const TX_HISTORY_KEY = 'kithlock_tx_history_v1'
+
+function loadStoredHistory() {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(TX_HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function createInitialDemoHistory() {
+  return [
+    {
+      id: 'demo-2',
+      vaultId: 1,
+      type: 'DEPOSIT',
+      amountUgnot: 2_500_000,
+      actor: 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+      target: 'Vault #01',
+      height: 1024,
+      timestamp: 'Block #1024',
+      txHash: '',
+      simulated: true,
+    },
+    {
+      id: 'demo-1',
+      vaultId: 2,
+      type: 'DEPOSIT',
+      amountUgnot: 750_000,
+      actor: 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+      target: 'Vault #02',
+      height: 1018,
+      timestamp: 'Block #1018',
+      txHash: '',
+      simulated: true,
+    },
+  ]
+}
 
 const DEMO_ACTORS = [
   { id: 'owner', code: 'OWN', name: 'Alice (Owner)', addr: 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5' },
@@ -155,6 +200,26 @@ function CheckIcon() {
   )
 }
 
+function ExternalLinkIcon() {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <polyline points="15 3 21 3 21 9" />
+      <line x1="10" y1="14" x2="21" y2="3" />
+    </svg>
+  )
+}
+
 function KithLockOrbitSeal({ vaultId, isAlert = false, size = 'sm', popIn = false }) {
   const pathId = `seal-path-${vaultId}-${size}`
   const ringStroke = isAlert ? 'rgba(245, 158, 11, 0.45)' : 'rgba(20, 241, 217, 0.35)'
@@ -230,7 +295,12 @@ export default function App() {
 
   const [tab, setTab] = useState('vaults')
   const [status, setStatus] = useState('')
+  const [statusTxHash, setStatusTxHash] = useState('')
   const [error, setError] = useState('')
+
+  // Transaction activity history (persisted in localStorage for Live Onyx, in-memory for Demo)
+  const [liveHistory, setLiveHistory] = useState(loadStoredHistory)
+  const [demoHistory, setDemoHistory] = useState(createInitialDemoHistory)
 
   // Inline vault action panel state
   const [openPanel, setOpenPanel] = useState(null)
@@ -357,14 +427,43 @@ export default function App() {
     }
   }
 
-  function flash(msg) {
+  function flash(msg, txHash = '') {
     setError('')
     setStatus(msg)
+    setStatusTxHash(txHash || '')
   }
 
   function fail(msg) {
     setStatus('')
+    setStatusTxHash('')
     setError(msg)
+  }
+
+  function recordActivity(entry) {
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    const item = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      realmPath,
+      timestamp: entry.timestamp || nowTime,
+      ...entry,
+    }
+    if (entry.simulated) {
+      setDemoHistory((prev) => [item, ...prev].slice(0, 40))
+    } else {
+      setLiveHistory((prev) => {
+        const next = [item, ...prev].slice(0, 60)
+        try {
+          localStorage.setItem(TX_HISTORY_KEY, JSON.stringify(next))
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next
+      })
+    }
   }
 
   async function handleCopyAddress(key, addr) {
@@ -515,6 +614,7 @@ export default function App() {
 
   function resetDemo() {
     setDemoState(createInitialDemoState())
+    setDemoHistory(createInitialDemoHistory())
     setDemoActorId('owner')
     setOpenPanel(null)
     flash('Simulator reset to baseline state at block #1042.')
@@ -565,6 +665,17 @@ export default function App() {
         activeProposal: null,
       }
       setDemoState((prev) => ({ ...prev, vaults: [...prev.vaults, newVault] }))
+      recordActivity({
+        vaultId: nextId,
+        type: 'CREATED',
+        amountUgnot: Math.max(0, ugnotAmt),
+        actor: activeAddress,
+        target: newVault.label,
+        height: demoState.height,
+        timestamp: `Block #${demoState.height}`,
+        txHash: '',
+        simulated: true,
+      })
       flash(`Deployed Vault #${String(nextId).padStart(2, '0')} (${newVault.label}) in simulator.`)
       switchTab('vaults')
       triggerSeal(nextId)
@@ -575,7 +686,7 @@ export default function App() {
     flash('Awaiting CreateVault signature in Adena Wallet...')
     try {
       const send = ugnotAmt > 0 ? `${ugnotAmt}ugnot` : ''
-      await callRealm({
+      const txRes = await callRealm({
         realmPath,
         func: 'CreateVault',
         args: [vaultLabel, guardians.join(','), threshold, timelock],
@@ -583,11 +694,27 @@ export default function App() {
         maxDeposit: '5000000ugnot',
         caller: account.address,
       })
-      flash('Transaction broadcast. Waiting for onyx-1 block confirmation...')
+      const txHash = extractTxHash(txRes)
+      flash('Transaction broadcast. Waiting for onyx-1 block confirmation...', txHash)
       clearFormsForLive()
       await sleep(2500)
       switchTab('vaults')
-      await refreshVaults(account.address, { sealNewest: true })
+      const synced = await refreshVaults(account.address, { sealNewest: true })
+      const newestId = synced?.length > 0 ? synced[synced.length - 1].id : 0
+      if (newestId) {
+        recordActivity({
+          vaultId: newestId,
+          type: 'CREATED',
+          amountUgnot: Math.max(0, ugnotAmt),
+          actor: account.address,
+          target: vaultLabel,
+          txHash,
+          simulated: false,
+        })
+      }
+      if (txHash) {
+        flash(`Vault #${newestId || ''} deployed on onyx-1.`, txHash)
+      }
     } catch (err) {
       fail(err.message)
     }
@@ -604,13 +731,24 @@ export default function App() {
           v.id === vaultId ? { ...v, balance: v.balance + ugnotAmt } : v
         ),
       }))
+      recordActivity({
+        vaultId,
+        type: 'DEPOSIT',
+        amountUgnot: ugnotAmt,
+        actor: activeAddress,
+        target: `Vault #${String(vaultId).padStart(2, '0')}`,
+        height: demoState.height,
+        timestamp: `Block #${demoState.height}`,
+        txHash: '',
+        simulated: true,
+      })
       setOpenPanel(null)
       return flash(`Deposited ${formatGnot(ugnotAmt)} GNOT into Vault #${vaultId}.`)
     }
 
     flash(`Awaiting Deposit signature for ${formatGnot(ugnotAmt)} GNOT...`)
     try {
-      await callRealm({
+      const txRes = await callRealm({
         realmPath,
         func: 'Deposit',
         args: [vaultId],
@@ -618,10 +756,23 @@ export default function App() {
         maxDeposit: '2000000ugnot',
         caller: account.address,
       })
+      const txHash = extractTxHash(txRes)
+      recordActivity({
+        vaultId,
+        type: 'DEPOSIT',
+        amountUgnot: ugnotAmt,
+        actor: account.address,
+        target: `Vault #${String(vaultId).padStart(2, '0')}`,
+        txHash,
+        simulated: false,
+      })
       setOpenPanel(null)
-      flash('Deposit confirmed. Syncing updated vault balance...')
+      flash(`Deposit of ${formatGnot(ugnotAmt)} GNOT confirmed on onyx-1.`, txHash)
       await sleep(2500)
       await refreshVaults()
+      if (txHash) {
+        flash(`Deposit of ${formatGnot(ugnotAmt)} GNOT confirmed on onyx-1.`, txHash)
+      }
     } catch (err) {
       fail(err.message)
     }
@@ -646,23 +797,47 @@ export default function App() {
           v.id === vaultId ? { ...v, balance: v.balance - ugnotAmt } : v
         ),
       }))
+      recordActivity({
+        vaultId,
+        type: 'WITHDRAW',
+        amountUgnot: ugnotAmt,
+        actor: activeAddress,
+        target: to,
+        height: demoState.height,
+        timestamp: `Block #${demoState.height}`,
+        txHash: '',
+        simulated: true,
+      })
       setOpenPanel(null)
       return flash(`Withdrew ${formatGnot(ugnotAmt)} GNOT to ${actorMeta(to).label}.`)
     }
 
     flash(`Awaiting Withdraw signature for ${formatGnot(ugnotAmt)} GNOT...`)
     try {
-      await callRealm({
+      const txRes = await callRealm({
         realmPath,
         func: 'Withdraw',
         args: [vaultId, to, ugnotAmt],
         maxDeposit: '2000000ugnot',
         caller: account.address,
       })
+      const txHash = extractTxHash(txRes)
+      recordActivity({
+        vaultId,
+        type: 'WITHDRAW',
+        amountUgnot: ugnotAmt,
+        actor: account.address,
+        target: to,
+        txHash,
+        simulated: false,
+      })
       setOpenPanel(null)
-      flash('Withdrawal confirmed. Syncing updated vault balance...')
+      flash(`Withdrawal of ${formatGnot(ugnotAmt)} GNOT broadcast on onyx-1.`, txHash)
       await sleep(2500)
       await refreshVaults()
+      if (txHash) {
+        flash(`Withdrawal of ${formatGnot(ugnotAmt)} GNOT confirmed on onyx-1.`, txHash)
+      }
     } catch (err) {
       fail(err.message)
     }
@@ -725,17 +900,41 @@ export default function App() {
     if (!account) return fail('Connect Adena Wallet first.')
     flash(`Awaiting ${func} signature in Adena Wallet...`)
     try {
-      await callRealm({
+      const txRes = await callRealm({
         realmPath,
         func,
         args,
         maxDeposit: '3000000ugnot',
         caller: account.address,
       })
-      flash(`${func} broadcast. Syncing onyx-1 state...`)
+      const txHash = extractTxHash(txRes)
+      const vaultIdArg = Number(args[0])
+      if (Number.isInteger(vaultIdArg) && vaultIdArg > 0) {
+        const typeMap = {
+          AddGuardian: 'GUARDIAN ADDED',
+          RemoveGuardian: 'GUARDIAN REVOKED',
+          InitiateRecovery: 'RECOVERY PROPOSED',
+          ApproveRecovery: 'QUORUM APPROVED',
+          CancelRecovery: 'OWNER VETO',
+          ExecuteRecovery: 'OWNERSHIP ROTATED',
+        }
+        recordActivity({
+          vaultId: vaultIdArg,
+          type: typeMap[func] || func.toUpperCase(),
+          amountUgnot: 0,
+          actor: account.address,
+          target: args[1] ? String(args[1]) : `Vault #${String(vaultIdArg).padStart(2, '0')}`,
+          txHash,
+          simulated: false,
+        })
+      }
+      flash(`${func} broadcast. Syncing onyx-1 state...`, txHash)
       await sleep(2500)
       await refreshVaults(account.address)
       if (opts.sealVaultId) triggerSeal(opts.sealVaultId)
+      if (txHash) {
+        flash(`${func} confirmed on onyx-1.`, txHash)
+      }
     } catch (err) {
       fail(err.message)
     }
@@ -1329,7 +1528,18 @@ export default function App() {
           {status && (
             <div className="sys-toast info">
               <span className="toast-dot info" aria-hidden="true" />
-              <span>{status}</span>
+              <span className="toast-msg">{status}</span>
+              {statusTxHash && (
+                <a
+                  href={getGnoScanTxUrl(statusTxHash)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="toast-tx-link"
+                >
+                  <span>GNOSCAN</span>
+                  <ExternalLinkIcon />
+                </a>
+              )}
             </div>
           )}
           {error && (
@@ -1446,6 +1656,18 @@ export default function App() {
                             <span className={stateTag.cls}>{stateTag.label}</span>
                             {isOwner && <span className="tag-role">ROLE: OWNER</span>}
                             {isGuardian && <span className="tag-role cyan">ROLE: GUARDIAN</span>}
+                            {!isDemoMode && (
+                              <a
+                                href={getGnoWebVaultUrl(realmPath, v.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="vault-explorer-pill"
+                                title="Verify vault state directly on GnoWeb Onyx"
+                              >
+                                <span>GNOWEB</span>
+                                <ExternalLinkIcon />
+                              </a>
+                            )}
                           </div>
                           <h2 className="vault-title">{v.label}</h2>
                         </div>
@@ -1794,6 +2016,109 @@ export default function App() {
                                 {!isUnlocked && <LockIcon />}
                                 <span>{finalizeLabel}</span>
                               </button>
+                            </div>
+                          </div>
+                        )
+                      })()}
+
+                      {/* VAULT ACTIVITY HISTORY & EXPLORER PROOF */}
+                      {(() => {
+                        const sourceHistory = isDemoMode
+                          ? demoHistory
+                          : liveHistory.filter(
+                              (h) => !h.realmPath || h.realmPath === realmPath
+                            )
+                        const vaultEvents = sourceHistory
+                          .filter((h) => Number(h.vaultId) === Number(v.id))
+                          .slice(0, 6)
+
+                        if (vaultEvents.length === 0) return null
+
+                        return (
+                          <div className="activity-wrap">
+                            <div className="activity-head">
+                              <span className="section-micro" style={{ marginBottom: 0 }}>
+                                ACTIVITY HISTORY
+                              </span>
+                              {!isDemoMode && (
+                                <a
+                                  href={getGnoWebVaultUrl(realmPath, v.id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="activity-ext-link"
+                                >
+                                  <span>VERIFY ON GNOWEB</span>
+                                  <ExternalLinkIcon />
+                                </a>
+                              )}
+                            </div>
+
+                            <div className="activity-list">
+                              {vaultEvents.map((ev) => {
+                                const isWithdraw = ev.type === 'WITHDRAW'
+                                const isDeposit = ev.type === 'DEPOSIT' || ev.type === 'CREATED'
+                                const targetDisplay = isValidGnoAddress(ev.target)
+                                  ? actorMeta(ev.target).label
+                                  : ev.target
+                                return (
+                                  <div className="activity-row" key={ev.id}>
+                                    <div className="act-left">
+                                      <span
+                                        className={`act-type ${
+                                          isWithdraw
+                                            ? 'out'
+                                            : isDeposit
+                                            ? 'in'
+                                            : 'neutral'
+                                        }`}
+                                      >
+                                        {ev.type}
+                                      </span>
+                                      {ev.amountUgnot > 0 && (
+                                        <span
+                                          className={`act-amount ${isWithdraw ? 'out' : 'in'}`}
+                                        >
+                                          {isWithdraw ? '-' : '+'}
+                                          {formatGnot(ev.amountUgnot)} GNOT
+                                        </span>
+                                      )}
+                                      {targetDisplay && (
+                                        <span className="act-target">
+                                          &rarr; {targetDisplay}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="act-right">
+                                      <span className="act-time">{ev.timestamp}</span>
+                                      {ev.txHash ? (
+                                        <a
+                                          href={getGnoScanTxUrl(ev.txHash)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="act-tx-btn"
+                                          title={`View TX ${ev.txHash} on GnoScan (onyx-1)`}
+                                        >
+                                          <span>TX {ev.txHash.slice(0, 6)}..</span>
+                                          <ExternalLinkIcon />
+                                        </a>
+                                      ) : ev.simulated ? (
+                                        <span className="act-sim-tag">SIM-LOCAL</span>
+                                      ) : (
+                                        <a
+                                          href={getGnoWebVaultUrl(realmPath, v.id)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="act-tx-btn"
+                                        >
+                                          <span>EXPLORER</span>
+                                          <ExternalLinkIcon />
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                )
+                              })}
                             </div>
                           </div>
                         )

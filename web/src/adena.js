@@ -5,6 +5,22 @@ export const DEFAULT_CHAIN_ID = 'onyx-1'
 export const DEFAULT_REALM_PATH =
   'gno.land/r/g1c8y2h0yr8t7kau6kvwp6ct6ayc0edh4mcuwtlq/kithlock/v1/vault'
 
+export function getGnoScanTxUrl(txHash, chainId = DEFAULT_CHAIN_ID) {
+  if (!txHash) return ''
+  return `https://gnoscan.io/transactions/details?txhash=${encodeURIComponent(txHash)}&chainId=${encodeURIComponent(chainId)}`
+}
+
+export function getGnoWebVaultUrl(realmPath, vaultId) {
+  const clean = (realmPath || DEFAULT_REALM_PATH).replace(/^gno\.land\//, '')
+  return `https://onyx.testnets.gno.land/${clean}:vault/${vaultId}`
+}
+
+export function extractTxHash(resData) {
+  if (!resData) return ''
+  if (typeof resData === 'string') return resData
+  return resData.hash || resData.txHash || resData.tx_hash || ''
+}
+
 export function isValidGnoAddress(addr) {
   return /^g1[0-9a-z]{38}$/.test((addr || '').trim())
 }

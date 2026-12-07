@@ -112,3 +112,9 @@ cd web
 npm install
 npm run dev
 ```
+
+---
+
+## License
+Released under the [MIT License](./LICENSE).
+

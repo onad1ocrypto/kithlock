@@ -1529,6 +1529,21 @@ export default function App() {
                         >
                           EDIT GUARDIANS
                         </button>
+                        {isGuardian && !prop && (
+                          <button
+                            type="button"
+                            className="cyber-btn sm amber-outline"
+                            onClick={() => {
+                              setRecVaultId(String(v.id))
+                              switchTab('guardian')
+                              flash(
+                                `Selected Vault #${String(v.id).padStart(2, '0')} (${v.label}) for recovery. Enter the new owner address.`
+                              )
+                            }}
+                          >
+                            INITIATE RECOVERY
+                          </button>
+                        )}
                       </div>
 
                       {panelOpen === 'deposit' && (
@@ -1923,60 +1938,85 @@ export default function App() {
           )}
 
           {/* TAB 03: GUARDIAN OPS */}
-          {tab === 'guardian' && (
-            <section className="cyber-panel form-panel">
-              <div className="panel-label">GUARDIAN RECOVERY CONSOLE</div>
-              <p className="lead">
-                Assisting a vault owner (or using your own backup guardian wallet) to recover a lost
-                key? Enter the Vault ID and the brand-new Gno address below.
-              </p>
+          {tab === 'guardian' && (() => {
+            const guardedVaults = vaults.filter((v) => v.guardians.includes(activeAddress))
+            return (
+              <section className="cyber-panel form-panel">
+                <div className="panel-label">GUARDIAN RECOVERY CONSOLE</div>
+                <p className="lead">
+                  Initiate, co-sign, or execute ownership rotation for a vault where your wallet is
+                  a registered guardian. Guarded vaults are discovered automatically by your
+                  connected address.
+                </p>
 
-              <div className="grid-2">
-                <label className="field">
-                  <span>TARGET VAULT ID</span>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="e.g. 1"
-                    value={recVaultId}
-                    onChange={(e) => setRecVaultId(e.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  <span>NEW OWNER ADDRESS (g1...)</span>
-                  <input
-                    value={recNewOwner}
-                    onChange={(e) => setRecNewOwner(e.target.value)}
-                    placeholder="Paste the new wallet address g1..."
-                  />
-                </label>
-              </div>
+                {guardedVaults.length > 0 && (
+                  <div className="guarded-picker">
+                    <span className="section-micro" style={{ marginBottom: 0 }}>
+                      YOUR GUARDED VAULTS (CLICK TO SELECT)
+                    </span>
+                    <div className="actor-row">
+                      {guardedVaults.map((gv) => (
+                        <button
+                          type="button"
+                          key={gv.id}
+                          className={`actor-chip ${String(gv.id) === String(recVaultId) ? 'active' : ''}`}
+                          onClick={() => setRecVaultId(String(gv.id))}
+                        >
+                          <span className="actor-code">#{String(gv.id).padStart(2, '0')}</span>
+                          <span>{gv.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-              <div className="rec-actions">
-                <button
-                  type="button"
-                  className="cyber-btn primary"
-                  onClick={() => handleRecoveryAction('InitiateRecovery', recVaultId, recNewOwner)}
-                >
-                  01 / INITIATE RECOVERY
-                </button>
-                <button
-                  type="button"
-                  className="cyber-btn ghost"
-                  onClick={() => handleRecoveryAction('ApproveRecovery', recVaultId)}
-                >
-                  02 / CO-SIGN APPROVAL
-                </button>
-                <button
-                  type="button"
-                  className="cyber-btn cyan-outline"
-                  onClick={() => handleRecoveryAction('ExecuteRecovery', recVaultId)}
-                >
-                  03 / EXECUTE TRANSFER
-                </button>
-              </div>
-            </section>
-          )}
+                <div className="grid-2">
+                  <label className="field">
+                    <span>TARGET VAULT ID</span>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="e.g. 1"
+                      value={recVaultId}
+                      onChange={(e) => setRecVaultId(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>NEW OWNER ADDRESS (g1...)</span>
+                    <input
+                      value={recNewOwner}
+                      onChange={(e) => setRecNewOwner(e.target.value)}
+                      placeholder="Paste the new wallet address g1..."
+                    />
+                  </label>
+                </div>
+
+                <div className="rec-actions">
+                  <button
+                    type="button"
+                    className="cyber-btn primary"
+                    onClick={() => handleRecoveryAction('InitiateRecovery', recVaultId, recNewOwner)}
+                  >
+                    01 / INITIATE RECOVERY
+                  </button>
+                  <button
+                    type="button"
+                    className="cyber-btn ghost"
+                    onClick={() => handleRecoveryAction('ApproveRecovery', recVaultId)}
+                  >
+                    02 / CO-SIGN APPROVAL
+                  </button>
+                  <button
+                    type="button"
+                    className="cyber-btn cyan-outline"
+                    onClick={() => handleRecoveryAction('ExecuteRecovery', recVaultId)}
+                  >
+                    03 / EXECUTE TRANSFER
+                  </button>
+                </div>
+              </section>
+            )
+          })()}
 
           {/* TAB 04: HOW TO USE */}
           {tab === 'howto' && (

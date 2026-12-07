@@ -127,6 +127,9 @@ export default function App() {
   // Live vault lookup by ID
   const [lookupId, setLookupId] = useState('')
 
+  // Copy-to-clipboard transient feedback key (e.g. "1:g1...")
+  const [copiedKey, setCopiedKey] = useState('')
+
   const activeAddress = isDemoMode
     ? DEMO_ACTORS.find((a) => a.id === demoActorId)?.addr || DEMO_ACTORS[0].addr
     : account?.address || ''
@@ -181,6 +184,29 @@ export default function App() {
   function fail(msg) {
     setStatus('')
     setError(msg)
+  }
+
+  async function handleCopyAddress(key, addr) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(addr)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = addr
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      setCopiedKey(key)
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? '' : prev))
+      }, 1600)
+    } catch {
+      fail('Could not copy address to clipboard.')
+    }
   }
 
   function clearFormsForLive() {
@@ -1296,21 +1322,49 @@ export default function App() {
                         <div className="section-micro">TRUSTED GUARDIANS</div>
                         <div className="nodes-grid">
                           {v.guardians.map((g, idx) => {
-                            const signed = prop?.approvals.includes(g)
+                            const signed = Boolean(prop?.approvals.includes(g))
+                            const isSelfGuardian = g === activeAddress
                             const meta = actorMeta(g)
                             const hasDistinctLabel = meta.label !== shortAddr(g)
+                            const copyId = `${v.id}:${g}`
+                            const isCopied = copiedKey === copyId
                             return (
-                              <div key={g} className={`node-card ${signed ? 'signed' : ''}`}>
+                              <div
+                                key={g}
+                                className={`node-card ${signed ? 'signed' : ''} ${
+                                  isSelfGuardian ? 'is-you' : ''
+                                }`}
+                              >
                                 <div className="node-top">
-                                  <span className="node-idx">GUARDIAN 0{idx + 1}</span>
+                                  <div className="node-top-left">
+                                    <span className="node-idx">GUARDIAN 0{idx + 1}</span>
+                                    {isSelfGuardian && <span className="you-badge">YOU</span>}
+                                  </div>
                                   <span className={`node-state ${signed ? 'signed' : ''}`}>
+                                    <span
+                                      className={`g-status-dot ${signed ? 'signed' : 'standby'}`}
+                                    />
                                     {signed ? 'SIGNED' : 'STANDBY'}
                                   </span>
                                 </div>
-                                <div className="node-name" title={g}>
-                                  {meta.label}
+                                {hasDistinctLabel && (
+                                  <div className="node-name" title={g}>
+                                    {meta.label}
+                                  </div>
+                                )}
+                                <div className="node-addr-row">
+                                  <span className="node-addr" title={g}>
+                                    {shortAddr(g)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className={`copy-btn ${isCopied ? 'copied' : ''}`}
+                                    onClick={() => handleCopyAddress(copyId, g)}
+                                    title="Copy full g1... address"
+                                  >
+                                    {isCopied ? 'COPIED!' : 'COPY'}
+                                  </button>
                                 </div>
-                                {hasDistinctLabel && <div className="node-addr">{shortAddr(g)}</div>}
                                 {panelOpen === 'guardians' && (
                                   <button
                                     type="button"
@@ -1327,69 +1381,121 @@ export default function App() {
                       </div>
 
                       {/* ACTIVE RECOVERY CONSOLE */}
-                      {prop && (
-                        <div className="recovery-console">
-                          <div className="rec-head">
-                            <div>
-                              <div className="rec-title">RECOVERY SEQUENCE ACTIVE</div>
-                              <div className="rec-target">
-                                TARGET OWNER &rarr; <code>{actorMeta(prop.proposedOwner).label}</code>{' '}
-                                <span className="muted-mono">
-                                  ({shortAddr(prop.proposedOwner)})
-                                </span>
+                      {prop && (() => {
+                        const hasSigned = prop.approvals.includes(activeAddress)
+                        const canGuardianApprove = isGuardian && !hasSigned
+                        const quorumMet = prop.quorumMetAt > 0
+                        const isUnlocked = Boolean(prop.canExecute)
+
+                        const approveLabel =
+                          isGuardian && hasSigned ? '✓ ALREADY SIGNED' : 'APPROVE (GUARDIAN)'
+                        const approveClass =
+                          isGuardian && hasSigned
+                            ? 'cyber-btn sm verified-disabled'
+                            : canGuardianApprove
+                            ? 'cyber-btn sm approve-highlight'
+                            : 'cyber-btn sm subtle'
+
+                        const vetoClass = isOwner
+                          ? 'cyber-btn sm danger-emphasis'
+                          : 'cyber-btn sm danger'
+
+                        const finalizeLabel = !quorumMet
+                          ? `🔒 QUORUM (${prop.approvals.length}/${v.threshold})`
+                          : prop.remainingBlocks > 0
+                          ? `🔒 LOCKED (${prop.remainingBlocks} BLK LEFT)`
+                          : 'FINALIZE TRANSFER'
+                        const finalizeClass = isUnlocked
+                          ? 'cyber-btn sm primary ready-glow'
+                          : 'cyber-btn sm locked-btn'
+
+                        return (
+                          <div className="recovery-console">
+                            <div className="rec-head">
+                              <div>
+                                <div className="rec-title">RECOVERY SEQUENCE ACTIVE</div>
+                                <div className="rec-target">
+                                  TARGET OWNER &rarr;{' '}
+                                  <code>{actorMeta(prop.proposedOwner).label}</code>{' '}
+                                  <span className="muted-mono">
+                                    ({shortAddr(prop.proposedOwner)})
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="rec-quorum">
+                                <span>QUORUM</span>
+                                <strong>
+                                  {prop.approvals.length}/{v.threshold}
+                                </strong>
                               </div>
                             </div>
-                            <div className="rec-quorum">
-                              <span>QUORUM</span>
-                              <strong>
-                                {prop.approvals.length}/{v.threshold}
-                              </strong>
-                            </div>
-                          </div>
 
-                          {prop.quorumMetAt > 0 && (
-                            <div className="timelock-box">
-                              <div className="tl-meta">
-                                <span>SECURITY TIMELOCK</span>
-                                <span className={prop.canExecute ? 'txt-cyan' : 'txt-amber'}>
-                                  {prop.canExecute
-                                    ? 'WINDOW ELAPSED // READY FOR EXECUTION'
-                                    : `${prop.remainingBlocks} BLOCK(S) REMAINING // OWNER VETO ENABLED`}
-                                </span>
+                            {quorumMet && (
+                              <div className="timelock-box">
+                                <div className="tl-meta">
+                                  <span>SECURITY TIMELOCK</span>
+                                  <span className={isUnlocked ? 'txt-cyan' : 'txt-amber'}>
+                                    {isUnlocked
+                                      ? 'WINDOW ELAPSED // READY FOR EXECUTION'
+                                      : `${prop.remainingBlocks} BLOCK(S) REMAINING // OWNER VETO ENABLED`}
+                                  </span>
+                                </div>
+                                <SegmentedTimelock
+                                  total={v.timelockBlocks}
+                                  remaining={prop.remainingBlocks}
+                                  ready={isUnlocked}
+                                />
                               </div>
-                              <SegmentedTimelock
-                                total={v.timelockBlocks}
-                                remaining={prop.remainingBlocks}
-                                ready={prop.canExecute}
-                              />
-                            </div>
-                          )}
+                            )}
 
-                          <div className="rec-actions">
-                            <button
-                              type="button"
-                              className="cyber-btn sm ghost"
-                              onClick={() => handleRecoveryAction('ApproveRecovery', v.id)}
-                            >
-                              APPROVE (GUARDIAN)
-                            </button>
-                            <button
-                              type="button"
-                              className="cyber-btn sm danger"
-                              onClick={() => handleRecoveryAction('CancelRecovery', v.id)}
-                            >
-                              ABORT / VETO (OWNER)
-                            </button>
-                            <button
-                              type="button"
-                              className="cyber-btn sm primary"
-                              onClick={() => handleRecoveryAction('ExecuteRecovery', v.id)}
-                            >
-                              FINALIZE TRANSFER
-                            </button>
+                            <div className="rec-actions">
+                              <button
+                                type="button"
+                                className={approveClass}
+                                disabled={!canGuardianApprove}
+                                title={
+                                  isGuardian && hasSigned
+                                    ? 'You already signed this recovery proposal'
+                                    : !isGuardian
+                                    ? 'Switch to an unsigned Guardian to approve'
+                                    : 'Sign recovery approval as Guardian'
+                                }
+                                onClick={() => handleRecoveryAction('ApproveRecovery', v.id)}
+                              >
+                                {approveLabel}
+                              </button>
+                              <button
+                                type="button"
+                                className={vetoClass}
+                                disabled={!isOwner}
+                                title={
+                                  isOwner
+                                    ? 'Cancel and abort this recovery immediately'
+                                    : 'Only the current Vault Owner can veto'
+                                }
+                                onClick={() => handleRecoveryAction('CancelRecovery', v.id)}
+                              >
+                                ABORT / VETO (OWNER)
+                              </button>
+                              <button
+                                type="button"
+                                className={finalizeClass}
+                                disabled={!isUnlocked}
+                                title={
+                                  !quorumMet
+                                    ? 'Waiting for guardian quorum'
+                                    : !isUnlocked
+                                    ? `Timelock active: ${prop.remainingBlocks} block(s) remaining`
+                                    : 'Execute ownership transfer'
+                                }
+                                onClick={() => handleRecoveryAction('ExecuteRecovery', v.id)}
+                              >
+                                {finalizeLabel}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )
+                      })()}
                     </article>
                   )
                 })

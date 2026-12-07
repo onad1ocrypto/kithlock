@@ -1578,8 +1578,13 @@ export default function App() {
                   })}
                 </div>
                 <small className="field-hint">
-                  Your connected Owner address (<code>{shortAddr(activeAddress)}</code>) cannot be
-                  used as a guardian. Use separate backup wallets or trusted people.
+                  Your connected Owner address
+                  {activeAddress ? (
+                    <>
+                      {' '}(<code>{shortAddr(activeAddress)}</code>)
+                    </>
+                  ) : null}{' '}
+                  cannot be used as a guardian. Use separate backup wallets or trusted people.
                 </small>
               </div>
 
